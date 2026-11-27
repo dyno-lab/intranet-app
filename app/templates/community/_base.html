@@ -7,7 +7,7 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
   <link href="{{ request.url_for('static', path='css/ui-modern.css') }}" rel="stylesheet">
   <link href="{{ request.url_for('static', path='css/community.css') }}?v=20261017-intake" rel="stylesheet">
-  <link href="{{ request.url_for('static', path='css/community-shell.css') }}?v=20261112-sidebar" rel="stylesheet">
+  <link href="{{ request.url_for('static', path='css/community-shell.css') }}?v=20261127-header" rel="stylesheet">
   <link href="{{ request.url_for('static', path='css/notifications.css') }}" rel="stylesheet">
   <link href="{{ request.url_for('static', path='css/community-alerts.css') }}?v=20261112-dialog" rel="stylesheet">
   <script src="{{ request.url_for('static', path='js/community-alerts.js') }}?v=20261112-dialog" defer></script>
@@ -70,7 +70,7 @@
   <header class="cp-shell-header">
     <div class="cp-shell-masthead">
       <button class="cp-shell-menu-toggle d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#communitySidebar" aria-controls="communitySidebar" aria-label="Abrir menú de Comunidad"><i class="bi bi-list" aria-hidden="true"></i></button>
-      <a class="cp-shell-heading" href="/community">Comunidad <span>y Prevención</span></a>
+      <a class="cp-shell-heading ui-topbar__title" href="/community">Comunidad <span>y Prevención</span></a>
       <div class="cp-shell-tools">
         <button id="community-notification-bell" class="fn-bell" type="button" aria-label="Notificaciones" aria-haspopup="dialog" aria-controls="community-notifications" aria-expanded="false">
           <i class="bi bi-bell" aria-hidden="true"></i><span id="community-notification-badge" class="fn-badge" hidden aria-hidden="true"></span>
@@ -91,10 +91,14 @@
               <span>{{ cp.label }}</span>
             </div>
             <a href="/community/login">Seleccionar programa</a>
-            <a href="/home">Volver al portal</a>
-            <form action="/logout" method="post"><button type="submit">Cerrar sesión</button></form>
           </div>
         </details>
+      </div>
+      <div class="cp-shell-actions">
+        <a class="btn btn-outline-primary btn-sm ui-home-btn" href="/home"><i class="bi bi-house-door" aria-hidden="true"></i><span>Volver a Home</span></a>
+        <form method="post" action="/logout" class="mb-0">
+          <button type="submit" class="btn btn-outline-secondary btn-sm ui-logout-btn"><i class="bi bi-box-arrow-right" aria-hidden="true"></i><span>Cerrar sesión</span></button>
+        </form>
       </div>
     </div>
   </header>

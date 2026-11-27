@@ -2,7 +2,7 @@
 {% block title %}Inicio · Comunidad y Prevención{% endblock %}
 {% block page_class %}community-home-page{% endblock %}
 {% block page_styles %}
-<link href="{{ request.url_for('static', path='css/community-home.css') }}?v=20261127-crayola" rel="stylesheet">
+<link href="{{ request.url_for('static', path='css/community-home.css') }}?v=20261127-home-type" rel="stylesheet">
 {% if cp.role in ['admin', 'supervisor'] %}
 <link href="{{ request.url_for('static', path='css/farogpt.css') }}?v=2" rel="stylesheet">
 <link href="{{ request.url_for('static', path='css/community-farogpt.css') }}?v=20261119-welcome" rel="stylesheet">
@@ -16,9 +16,9 @@
 <div class="cp-home">
   <section class="cp-home-hero" aria-labelledby="community-home-title">
     <div class="cp-home-hero__content">
-      <p class="cp-home-eyebrow">Comunidad y Prevención · Inicio</p>
-      <h1 id="community-home-title">Comunidad<br>y Prevención</h1>
-      <p class="cp-home-lead">Gestión de expedientes y programas.</p>
+      <p class="cp-home-eyebrow home-hero__eyebrow">Comunidad y Prevención · Inicio</p>
+      <h1 id="community-home-title" class="home-hero__title">Comunidad<br>y Prevención</h1>
+      <p class="cp-home-lead home-hero__lead">Gestión de expedientes y programas.</p>
       <p class="cp-home-construction-note"><i class="bi bi-cone-striped" aria-hidden="true"></i><span>En construcción · Sistema disponible</span></p>
       <div class="cp-home-hero__actions">
         {% if cp.role != 'viewer' %}<a class="cp-home-primary" href="/community/participants/new#participant-register-card"><i class="bi bi-plus-lg" aria-hidden="true"></i>Nuevo expediente</a>{% endif %}
@@ -37,7 +37,7 @@
     ] %}
     <a class="cp-home-service" href="{{ href }}">
       <i class="bi bi-{{ icon }} cp-home-service__icon" aria-hidden="true"></i>
-      <span><strong>{{ title }}</strong><small>{{ description }}</small></span>
+      <span><strong class="home-module-card__title">{{ title }}</strong><small>{{ description }}</small></span>
       <i class="bi bi-arrow-up-right cp-home-service__arrow" aria-hidden="true"></i>
     </a>
     {% endfor %}
@@ -56,7 +56,7 @@
   <div class="cp-home-work">
     <section class="cp-home-records" aria-labelledby="home-records-title">
       <div class="cp-home-section-heading">
-        <div><h2 id="home-records-title">Expedientes</h2><p class="cp-home-count">{{ participant_count }} {{ 'participante' if participant_count == 1 else 'participantes' }}</p></div>
+        <div><h2 id="home-records-title" class="home-section__title">Expedientes</h2><p class="cp-home-count">{{ participant_count }} {{ 'participante' if participant_count == 1 else 'participantes' }}</p></div>
         <a class="cp-home-text-link" href="/community/participants#participants-table-card">Ver todos<i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>
       </div>
       <form class="cp-home-search" action="/community/participants#participants-table-card" method="get" role="search">
@@ -81,7 +81,7 @@
     </section>
     <section class="cp-home-programs" aria-labelledby="home-programs-title">
       <div class="cp-home-section-heading">
-        <h2 id="home-programs-title">Programas</h2>
+        <h2 id="home-programs-title" class="home-section__title">Programas</h2>
         {% if cp.role == 'admin' %}<a class="cp-home-text-link" href="/community/programs">Administrar<i class="bi bi-arrow-up-right" aria-hidden="true"></i></a>{% endif %}
       </div>
       <div class="cp-home-program-list">
