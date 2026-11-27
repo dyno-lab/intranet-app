@@ -2,7 +2,7 @@
 {% block title %}Inicio · Comunidad y Prevención{% endblock %}
 {% block page_class %}community-home-page{% endblock %}
 {% block page_styles %}
-<link href="{{ request.url_for('static', path='css/community-home.css') }}?v=20261117-construction-page" rel="stylesheet">
+<link href="{{ request.url_for('static', path='css/community-home.css') }}?v=20261127-crayola" rel="stylesheet">
 {% if cp.role in ['admin', 'supervisor'] %}
 <link href="{{ request.url_for('static', path='css/farogpt.css') }}?v=2" rel="stylesheet">
 <link href="{{ request.url_for('static', path='css/community-farogpt.css') }}?v=20261119-welcome" rel="stylesheet">
@@ -25,9 +25,8 @@
         <a class="cp-home-text-link" href="/community/participants#participants-table-card">Consultar expedientes<i class="bi bi-arrow-right" aria-hidden="true"></i></a>
       </div>
     </div>
-    <figure class="cp-home-hero__photo">
-      <img src="{{ request.url_for('static', path='img/community-welcome.webp') }}" width="1536" height="1024" alt="Escena ilustrativa de orientación a dos personas en un centro comunitario." fetchpriority="high">
-      <figcaption>Imagen referencial</figcaption>
+    <figure class="cp-home-hero__art">
+      <img src="{{ request.url_for('static', path='img/portal-programs/comunidad-crayola.webp') }}" width="920" height="460" alt="Dibujo en crayola de tres personas con los brazos abiertos entre dos casas." fetchpriority="high">
     </figure>
   </section>
   <nav class="cp-home-services" aria-label="Áreas de trabajo">

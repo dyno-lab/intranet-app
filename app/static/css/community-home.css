@@ -1,4 +1,4 @@
-/* Community home: photographic introduction, operational links and live records. */
+/* Community home: illustrated introduction, operational links and live records. */
 .cp-home { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .cp-home h1, .cp-home h2, .cp-home p, .cp-home figure { margin: 0; }
 .cp-home-hero { display: grid; grid-template-columns: .9fr 1.1fr; min-height: 350px; overflow: hidden; border: 1px solid var(--cp-line); border-radius: 22px; background: #fff; box-shadow: 0 8px 24px #102e240a; }
@@ -13,10 +13,8 @@
 .cp-home-primary:hover { color: #fff; background: #0b4d32; }
 .cp-home-text-link { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: var(--cp-green); font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: .2em; }
 .cp-home-text-link:hover { color: #0b4d32; }
-.cp-home-hero__photo { position: relative; min-width: 0; min-height: 320px; background: #d8e5d4; }
-.cp-home-hero__photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 43%; }
-.cp-home-hero__photo::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 40px; background: linear-gradient(90deg, #fff, #ffffff00); pointer-events: none; }
-.cp-home-hero__photo figcaption { position: absolute; bottom: 12px; right: 14px; padding: 4px 8px; border-radius: 4px; color: #fff; background: #102e24b8; font-size: 10px; }
+.cp-home-hero__art { position: relative; min-width: 0; min-height: 320px; background: var(--cp-mint); }
+.cp-home-hero__art img { position: absolute; inset: 0; width: 100%; height: 100%; box-sizing: border-box; padding: clamp(14px, 2vw, 28px); object-fit: contain; }
 /* Home-only decoration spans the viewport, including navigation, without intercepting input. */
 .cp-home-construction { position: fixed; inset: 0; z-index: 1031; overflow: hidden; pointer-events: none; user-select: none; }
 .cp-home-construction__tape { position: absolute; top: 45%; left: -12%; width: 124%; display: flex; justify-content: center; align-items: center; gap: 28px; padding: 11px 0; border: 1px solid #d3a614; background: linear-gradient(#ffe34c, #f9ce24); color: #201e13; box-shadow: 0 4px 12px #102e2440; font-family: Impact, 'Arial Narrow', sans-serif; font-size: clamp(18px, 1.8vw, 26px); font-weight: 800; line-height: 1.1; letter-spacing: .025em; white-space: nowrap; }
@@ -101,8 +99,7 @@
   .cp-home h1 { font-size: 36px; }
   .cp-home .cp-home-lead { font-size: 15px; }
   .cp-home-hero__actions { margin-top: 20px; }
-  .cp-home-hero__photo { min-height: 0; aspect-ratio: 3 / 2; }
-  .cp-home-hero__photo::after { display: none; }
+  .cp-home-hero__art { min-height: 0; aspect-ratio: 3 / 2; }
   .cp-home-services { grid-template-columns: minmax(0, 1fr); padding: 0 16px; }
   .cp-home-service { grid-template-columns: 30px minmax(0, 1fr) 16px; gap: 16px; padding: 18px 0; border-right: 0; border-bottom: 1px solid var(--cp-line); }
   .cp-home-service:last-child { border-bottom: 0; }
