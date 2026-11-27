@@ -308,7 +308,7 @@
     }
   </style>
   <link href="/static/css/faro-login-christmas.css?v=20261117" rel="stylesheet">
-  <link href="/static/css/faro-login-lechon.css?v=20261127" rel="stylesheet">
+  <link href="/static/css/faro-login-lechon.css?v=20261127-2" rel="stylesheet">
 </head>
 <body class="faro-login-christmas">
   <div class="login-shell">
@@ -461,9 +461,14 @@
       </section>
     </div>
   </div>
-  <picture class="faro-login-lechon" aria-hidden="true">
-    <source media="screen and (prefers-reduced-motion: no-preference)" srcset="/static/img/faro-lechon-asado.webp?v=20261127-2">
-    <img src="/static/img/faro-lechon-quieto.webp?v=20261127-2" width="440" height="209" alt="">
-  </picture>
+  <div class="faro-login-lechon" data-lechon-frames="/static/img/faro-lechon-cuadros.webp?v=1">
+    <picture aria-hidden="true">
+      <source media="(scripting: none) and (prefers-reduced-motion: no-preference)" srcset="/static/img/faro-lechon-asado.webp?v=20261127-2">
+      <img src="/static/img/faro-lechon-quieto.webp?v=20261127-2" width="440" height="209" alt="">
+    </picture>
+    <canvas width="320" height="152" aria-hidden="true" hidden></canvas>
+    <button type="button" class="faro-login-lechon__control" hidden>Ver girar</button>
+  </div>
+  <script src="/static/js/faro-login-lechon.js?v=1" defer></script>
 </body>
 </html>
