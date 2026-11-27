@@ -50,7 +50,8 @@ HELP = ('Puedo consultar No Duplicado, Duplicados, ADM, notas, embarazo, deserci
         'Indica el mes o los meses y el año, un residencial o «global» y, si deseas, una propuesta. '
         'Si omites la propuesta usaré la vigente; si hay varias te pediré elegir. '
         'También puedo contar actividades por código y consultar confirmaciones mensuales pendientes, '
-        'expedientes incompletos y actividades sin asistencias u horas. Los expedientes se revisan completos, sin corte mensual.')
+        'expedientes incompletos y actividades sin asistencias u horas. Puedes buscar expedientes por un dato faltante, '
+        'como apartamento o fecha de nacimiento, sin indicar mes.')
 
 
 class QueryContext(BaseModel):
@@ -68,7 +69,7 @@ class QueryContext(BaseModel):
     proposal_scope: Literal['auto', 'all'] = 'auto'
     activity_code: str | None = Field(default=None, max_length=20)
     pending_terms: str | None = Field(default=None, max_length=800)
-    issue_filter: Literal['hours', 'no_participations'] | None = None
+    issue_filter: str | None = Field(default=None, min_length=1, max_length=80)
 
     @field_validator('months')
     @classmethod
@@ -116,8 +117,8 @@ def _context(value):
             result['month'] = result['months'][0]
         if result['proposal_scope'] == 'all' and result['proposal_id'] is not None:
             raise HTTPException(422, 'Selecciona una propuesta o todas las propuestas.')
-        if result['issue_filter'] and result['metric'] != 'session_issues':
-            raise HTTPException(422, 'El filtro de incidencias solo aplica a la validación de actividades.')
+        if not farogpt_data_quality.accepts_filter(result['metric'], result['issue_filter']):
+            raise HTTPException(422, 'El filtro de incidencias no corresponde al reporte seleccionado.')
         if result['metric'] in SUPERVISION_REPORTS and result['field'] is not None:
             raise HTTPException(422, 'Consulta el resumen de seguimiento con sus pendientes.')
         return result
@@ -302,6 +303,36 @@ def _normalize(value):
     return ' '.join(re.findall(r'[a-z0-9]+', value))
 
 
+# Use the same field names and missing-data rules that Validación exposes.
+RECORD_FIELD_ALIASES = {_normalize(label): rule for rule, label in farogpt_data_quality.RECORD_FILTERS.items()}
+RECORD_FIELD_ALIASES.update({'apt': 'missing_apart', 'apto': 'missing_apart', 'edif': 'missing_edificio',
+                             'numero de apartamento': 'missing_apart', 'numero de edificio': 'missing_edificio'})
+_FIELD_NAME = '|'.join(re.escape(name) for name in sorted(RECORD_FIELD_ALIASES, key=len, reverse=True))
+_MISSING_PREFIX = (r'(?:(?:les? )?faltan?(?: completar)?|sin(?: registrar)?|no (?:tienen?|tengan?)(?: registrad[oa])?) '
+                   r'(?:(?:el |los )?(?:datos?|campo) de(?:l)? )?(?:el |la |su )?')
+_MISSING_SUFFIX = r'(?:en blanco|vaci[oa]|faltante|sin (?:registrar|llenar|completar))'
+_MISSING_FIELD = re.compile(
+    rf'\b(?:{_MISSING_PREFIX}(?P<after>{_FIELD_NAME})'
+    rf'|(?P<before>{_FIELD_NAME}) {_MISSING_SUFFIX})\b'
+)
+
+
+def _record_question(text, previous_metric):
+    """Recognize missing-field predicates; leave other conditions for normal validation."""
+    if previous_metric == 'record_issues':
+        followup = re.fullmatch(rf'(?:y )?(?:el |la )?({_FIELD_NAME})', text)
+        if followup:
+            return 'expedientes incompletos', {RECORD_FIELD_ALIASES[followup[1]]}
+
+    rules = set()
+
+    def replace(match):
+        rules.add(RECORD_FIELD_ALIASES[match['after'] or match['before']])
+        return 'expedientes incompletos'
+
+    return _MISSING_FIELD.sub(replace, text), rules
+
+
 def _query_aliases(text):
     # Correct only this known phrase, never fuzzy-match entities or discard "no".
     text = re.sub(r'\bno\s+dupliaods\b', 'no duplicados', text)
@@ -409,7 +440,7 @@ def answer(db, user, question, context, *, today=None):
     # Never change a successfully parsed query. If clarification is needed,
     # offer spelling proposals without executing any corrected question.
     spelling = farogpt_spelling.propose(question,
-        [*QUERY_WORDS, *ACTIVITY_WORDS, *SUMMARY_PHRASES, 'dupliaods',
+        [*QUERY_WORDS, *ACTIVITY_WORDS, *SUMMARY_PHRASES, *RECORD_FIELD_ALIASES, 'dupliaods',
          *(name for _, name in MONTHS),
          *(phrase for aliases in farogpt_reports.ALIASES.values() for phrase in aliases),
          *(phrase for aliases in farogpt_reports.FIELD_ALIASES.values() for phrase in aliases),
@@ -449,6 +480,9 @@ def _answer(db, user, question, original, residentials, proposals, *, today):
         # In "participaciones de la actividad 2.b.5", activity describes the
         # filter, rather than requesting a second indicator alongside attendance.
         text = re.sub(r'\b(?:de|en)\s+(?:(?:la|las)\s+)?actividad(?:es)?\b', ' ', text)
+    text, missing_fields = _record_question(text, original['metric'])
+    if len(missing_fields) > 1:
+        return _clarify('¿Qué dato faltante quieres revisar primero? Selecciona un campo por consulta.', original)
     reports = _report_in_question(text)
     if len(reports) > 1:
         return _clarify('Consulta un reporte a la vez. ' + HELP, original)
@@ -456,6 +490,8 @@ def _answer(db, user, question, original, residentials, proposals, *, today):
         selected.update(metric=reports[0], field=None, issue_filter=None)
         if not codes and reports[0] not in TITLES:
             selected['activity_code'] = None
+        if missing_fields:
+            selected['issue_filter'] = missing_fields.pop()
         if reports[0] == 'session_issues':
             no_attendance = bool(re.search(r'\b(?:(?:sin|no tienen) (?:asistencias|participaciones)|asistencias vacias)\b', text))
             no_hours = bool(re.search(r'\b(?:(?:sin|no tienen|faltan) horas|horas (?:faltantes|invalidas)|[ou] horas)\b', text))
@@ -556,6 +592,12 @@ def _answer(db, user, question, original, residentials, proposals, *, today):
     proposal_problem = _default_proposal(selected, proposals)
     missing_period = selected['metric'] != 'record_issues' and (not selected['year'] or not selected['month'])
     if missing_period or proposal_problem:
+        # A later proposal-only reply reparses pending_terms, including its missing-field condition.
+        if selected['metric'] == 'record_issues' and selected['issue_filter']:
+            for alias in farogpt_reports.ALIASES['record_issues']:
+                text = _remove(text, alias)
+            label = farogpt_data_quality.RECORD_FILTERS[selected['issue_filter']]
+            text = ' '.join(text.split()) + ' sin ' + _normalize(label)
         if len(text) > 800:
             return _clarify('Escribe nuevamente la consulta completa con el período y la propuesta.', original)
         selected['pending_terms'] = text.strip()
@@ -599,6 +641,9 @@ def _answer(db, user, question, original, residentials, proposals, *, today):
     allowed = set(QUERY_WORDS)
     if selected['metric'] in SUPERVISION_REPORTS:
         allowed.update('que lista listame'.split())
+    if selected['metric'] == 'record_issues':
+        allowed.update('a quien quienes expediente expedientes participante participantes persona personas '
+                       'tiene tienen esta estan campo'.split())
     if selected['metric'] == 'attendance_pending':
         allowed.add('residenciales')
     if selected['metric'] == 'session_issues':

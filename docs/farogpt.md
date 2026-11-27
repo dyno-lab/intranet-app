@@ -70,6 +70,8 @@ Ejemplos:
 - «¿Qué residenciales faltan por confirmar las asistencias de octubre 2026?».
 - «Confirmaciones mensuales pendientes septiembre y octubre 2026».
 - «¿Qué expedientes tienen información incompleta en Chavier?»; no necesita indicar mes.
+- «¿A cuáles expedientes les faltan datos en Chavier?» y «¿Qué participantes tienen campos vacíos en Chavier?» abren la misma revisión.
+- «¿Qué expedientes están sin fecha de nacimiento?», «¿A quién le falta el edificio?» y «Expedientes sin grupo familiar» buscan un campo a la vez. También puedes pedir «apartamento en blanco» o continuar con «¿Y el apartamento?». La búsqueda cuenta los expedientes en los que Validación todavía detecta ese dato faltante y conserva el filtro al abrir el informe. El listado general incluye los hallazgos pendientes de revalidar.
 - «¿Qué actividades tienen asistencias vacías o les faltan horas septiembre 2026?».
 - «Actividades sin asistencias u horas octubre 2026», «Actividades sin asistencias octubre 2026» o «Actividades sin horas octubre 2026».
 

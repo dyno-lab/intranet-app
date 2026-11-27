@@ -67,6 +67,92 @@ class FaroGPTSupervisionTests(unittest.TestCase):
         other = self.result('Expedientes incompletos en Chavier enero 2025')
         self.assertEqual(other['value'], result['value'])
 
+    def test_natural_record_questions_do_not_request_an_attendance_period(self):
+        for question in ('¿A cuáles expedientes les faltan datos en Chavier?',
+                         '¿Qué participantes tienen campos vacíos en Chavier?',
+                         'Datos incompletos en Chavier', '¿Qué datos faltan en los expedientes de Chavier?'):
+            with self.subTest(question=question):
+                result = self.result(question)
+                self.assertEqual(result['value'], 1)
+                self.assertEqual(result['context']['metric'], 'record_issues')
+                self.assertIsNone(result['context']['month'])
+                self.assertEqual(result['residential'], self.f.a.name)
+
+    def test_specific_missing_fields_filter_the_records_and_the_report(self):
+        self.f.old.apart = None
+        self.f.old.grupo_familiar = '3'
+        self.db.commit()
+        cases = (
+            ('¿Cuántos expedientes incompletos en Chavier tienen el apartamento en blanco?', 'missing_apart', 1),
+            ('¿A quién le falta el edificio en Chavier?', 'missing_edificio', 0),
+            ('¿Qué expedientes tienen el campo de apartamento vacío en Chavier?', 'missing_apart', 1),
+            ('¿Qué expedientes no tienen grupo familiar en Chavier?', 'missing_grupo_familiar', 0),
+            ('¿Qué expedientes están sin fecha de nacimiento en Chavier?', 'birth_missing', 1),
+        )
+        for question, rule, expected in cases:
+            with self.subTest(question=question):
+                result = self.result(question)
+                self.assertEqual(result['context']['issue_filter'], rule)
+                self.assertEqual(result['value'], expected)
+                self.assertEqual(len(result['tables'][0]['rows']), expected)
+                self.assertEqual(farogpt.summary(self.db, self.user, result['context'], today=self.today), result)
+                html = self.client.get(result['report_url'])
+                self.assertEqual(html.status_code, 200)
+                self.assertIn(result['title'], html.text)
+
+        first = self.result(cases[0][0])
+        self.assertEqual(self.result('¿Y el edificio?', first['context'])['value'], 0)
+        self.assertEqual(self.result('¿Y en Destino?', first['context'])['value'], 0)
+        self.assertIsNone(self.result('Expedientes incompletos', first['context'])['context']['issue_filter'])
+        self.assertEqual(self.result('Actividades sin horas septiembre 2026', first['context'])['context']['issue_filter'], 'hours')
+
+    def test_field_search_returns_only_matching_files_in_the_same_residential(self):
+        from app.models.person import Person
+
+        person = Person(nombre='Otra', apellido_paterno='Persona')
+        self.db.add(person)
+        self.db.flush()
+        self.db.add(ProposalParticipant(person_id=person.person_id, proposal_id=self.f.proposal.proposal_id,
+            residential_id=self.f.a.residential_id, expediente_num='FE-2026-A-0002',
+            nombre='Otra', apellido_paterno='Persona', apart=None, fecha_nacimiento=date(2010, 5, 21)))
+        self.db.commit()
+        self.assertEqual(self.result('Expedientes con campos vacíos en Chavier')['value'], 2)
+        for question, expected in (('¿A quién le falta el dato de apartamento en Chavier?', 'FE-2026-A-0002'),
+                                   ('¿Quiénes no tienen registrada la fecha de nacimiento en Chavier?', self.f.old.expediente_num)):
+            with self.subTest(question=question):
+                result = self.result(question)
+                self.assertEqual(result['value'], 1)
+                self.assertEqual([row[0]['text'] for row in result['tables'][0]['rows']], [expected])
+
+    def test_field_filter_survives_proposal_clarification(self):
+        second = Proposal(code='006', name='Segunda propuesta', is_active=True, status='active')
+        self.db.add(second)
+        self.db.commit()
+        pending = self.ask('Expedientes incompletos con el apartamento en blanco en Chavier')
+        self.assertEqual(pending['type'], 'clarification')
+        self.assertEqual(pending['context']['issue_filter'], 'missing_apart')
+        reply = self.result('Propuesta 005', pending['context'])
+        self.assertEqual(reply['context']['issue_filter'], 'missing_apart')
+        self.assertEqual(reply['value'], 0)
+        self.assertEqual(reply['residential'], self.f.a.name)
+
+    def test_field_search_excludes_corrected_data_and_respects_unsupported_conditions(self):
+        self.f.old.apart = ''
+        self.db.commit()
+        filters = dict(proposal_id=self.f.proposal.proposal_id, residential_id=None,
+                       year=2026, months=(9,), today=self.today)
+        data_validation.mutate(self.db, self.user, 'revalidate', filters)
+        self.f.old.apart = 'A-10'
+        self.db.commit()
+        self.assertEqual(self.result('Expedientes sin apartamento')['value'], 0)
+        self.assertEqual(self.result('Expedientes incompletos')['value'], 1)
+        for question in ('Expedientes sin apartamento y sin edificio',
+                         'Expedientes sin apartamento con asistencia',
+                         'Participantes que no tienen campos vacíos',
+                         'Expedientes que no tienen el apartamento en blanco',
+                         'Expedientes sin relación familiar'):
+            self.assertEqual(self.ask(question)['type'], 'clarification', question)
+
     def test_activity_errors_group_sessions_and_exclude_future_dates(self):
         empty = self.f.make_session(self.f.a.residential_id, date(2026, 9, 12))
         empty.hours = 0

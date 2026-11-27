@@ -12,6 +12,17 @@ from app.models.activity_session import ActivitySession
 from app.services import data_validation as validation
 
 REPORTS = frozenset({'record_issues', 'session_issues'})
+RECORD_FILTERS = {'missing_' + field: label for field, label in validation.RECORD_FIELDS}
+RECORD_FILTERS['birth_missing'] = 'Fecha de nacimiento'
+SESSION_FILTERS = {'hours', 'no_participations'}
+
+
+def accepts_filter(report, issue_filter):
+    if issue_filter is None:
+        return True
+    if report == 'record_issues':
+        return issue_filter in RECORD_FILTERS
+    return report == 'session_issues' and issue_filter in SESSION_FILTERS
 
 
 def require_access(db, user):
@@ -27,7 +38,7 @@ def _metric(key, label, value, definition):
 
 def build(report, db, user, proposal_ids, months, year, residential_id, *, issue_filter=None, today=None):
     today = today or date.today()
-    if report not in REPORTS or issue_filter not in {None, 'hours', 'no_participations'}:
+    if report not in REPORTS or not accepts_filter(report, issue_filter):
         raise HTTPException(422, 'Selecciona una consulta de validación disponible.')
     with db.no_autoflush:
         require_access(db, user)
@@ -42,6 +53,8 @@ def build(report, db, user, proposal_ids, months, year, residential_id, *, issue
         kind = 'record' if report == 'record_issues' else 'attendance'
         opened = [r for r in view['findings'] if r['proposal_id'] in ids and
                   r['kind'] == kind and r['status'] in validation.OPEN]
+        if kind == 'record' and issue_filter:
+            opened = [r for r in opened if r['rule'] == issue_filter and r['source_present']]
         screen = 'records' if kind == 'record' else 'activities'
 
         def link(finding=None):
@@ -81,8 +94,12 @@ def build(report, db, user, proposal_ids, months, year, residential_id, *, issue
                         'Personas únicas con alguno de estos expedientes.'),
                 _metric('findings', 'Datos por revisar', len(findings), 'Hallazgos abiertos de estos expedientes, según Validación de datos.'),
             ]
+            title = 'Expedientes incompletos'
+            if issue_filter:
+                title = 'Expedientes sin ' + RECORD_FILTERS[issue_filter].lower()
+                metrics[0].update(label=title, definition='Expedientes distintos donde sigue faltando el dato solicitado.')
             table = dict(title='Expedientes por revisar', columns=['Expediente', 'Residencial', 'Propuesta', 'Pendientes', 'Estado'], rows=rows)
-            result = dict(title='Expedientes incompletos', primary='records', period_label='Expediente · revisión completa')
+            result = dict(title=title, primary='records', period_label='Expediente · revisión completa')
             note = ('Se revisan todas las inscripciones de la propuesta, incluidas las históricas, sin corte mensual. '
                     'Relación familiar está excluida. Las coincidencias entre personas se consultan aparte en Validación de datos.')
         else:
@@ -117,5 +134,7 @@ def build(report, db, user, proposal_ids, months, year, residential_id, *, issue
                       source_url=link(), source_label='Abrir Validación de datos', show_details=True, suggestions=[],
                       note=note + ' Las excepciones justificadas y los hallazgos resueltos quedan fuera. La consulta no cambia el seguimiento.')
         if issue_filter:
-            result['note'] += ' El enlace al módulo muestra todos los hallazgos de actividades del mismo período y residencial.'
+            result['note'] += (' El enlace al módulo muestra todos los hallazgos del mismo alcance.'
+                               if kind == 'record' else
+                               ' El enlace al módulo muestra todos los hallazgos de actividades del mismo período y residencial.')
         return result
