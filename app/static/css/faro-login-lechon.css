@@ -1,0 +1,40 @@
+/* Keep the roast centered at the foot of the screen and the entry form scrollable above it. */
+@media screen {
+  body.faro-login-christmas {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  .faro-login-christmas .login-shell {
+    min-height: 0;
+    overflow-y: auto;
+    align-items: flex-start;
+  }
+
+  .faro-login-christmas .login-layout {
+    margin-block: auto;
+  }
+
+  .faro-login-lechon {
+    display: block;
+    justify-self: center;
+    padding-bottom: max(4px, env(safe-area-inset-bottom));
+    pointer-events: none;
+    user-select: none;
+  }
+
+  .faro-login-lechon img {
+    display: block;
+    width: min(64vw, 29vh, 250px);
+    height: auto;
+  }
+}
+
+@media print {
+  .faro-login-lechon {
+    display: none;
+  }
+}
