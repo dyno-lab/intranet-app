@@ -45,6 +45,14 @@ BEGIN
     );
 END;
 
+-- Each assigned period owns its fiscal state. Existing shared rows keep a NULL owner.
+IF COL_LENGTH(N'dbo.cp_fiscal_years', N'program_id') IS NULL
+    ALTER TABLE dbo.cp_fiscal_years ADD program_id INT NULL
+        CONSTRAINT FK_cp_fiscal_period_program REFERENCES dbo.cp_programs(program_id);
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'dbo.cp_fiscal_years') AND name = N'UX_cp_fiscal_program_dates')
+    EXEC(N'CREATE UNIQUE INDEX UX_cp_fiscal_program_dates ON dbo.cp_fiscal_years(program_id, start_date, end_date) WHERE program_id IS NOT NULL');
+
 IF OBJECT_ID(N'dbo.cp_user_access', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.cp_user_access (

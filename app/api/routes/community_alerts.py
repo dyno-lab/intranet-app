@@ -20,6 +20,7 @@ from app.services.community_alerts import (
     mark_read, pending_groups, withdraw_announcement, dialog_feed,
 )
 from app.services.community_participants import participant_query, _integer
+from app.services.community_period_scope import visible_fiscal_years
 
 router = APIRouter(prefix="/community/alerts", tags=["community-alerts"])
 HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
@@ -59,8 +60,7 @@ def alerts(request: Request, view: str = "pending", page: int = Query(1, ge=1, l
     selected = filtered_context(context, program_id)
     feed = alert_feed(db, context)
     filtered = feed if selected == context else alert_feed(db, selected)
-    years = list(db.scalars(select(CPFiscalYear).where(CPFiscalYear.is_active == True)
-                           .order_by(CPFiscalYear.start_date.desc())))
+    years = visible_fiscal_years(db, selected.visible_program_ids, active_only=True)
     if fiscal_year_id is not None and not any(y.fiscal_year_id == fiscal_year_id for y in years):
         raise HTTPException(422, "Año fiscal no disponible.")
     items = filtered["tasks"] if view == "pending" else filtered["notices"]
@@ -86,9 +86,14 @@ def alerts(request: Request, view: str = "pending", page: int = Query(1, ge=1, l
 def pending(request: Request, kind: str, program_id: int = Query(..., ge=1),
             fiscal_year_id: int | None = Query(None, ge=1), page: int = Query(1, ge=1, le=2147483647),
             db: Session = Depends(get_db), context: CommunityContext = Depends(require_community_context)):
-    if kind not in {"sync", "unassigned"} or (kind == "sync" and fiscal_year_id is None) or (kind == "unassigned" and fiscal_year_id is not None):
+    if kind not in {"sync", "unassigned"} or (kind == "sync" and fiscal_year_id is None):
         raise HTTPException(422, "Pendiente inválido.")
     selected = filtered_context(context, program_id)
+    if fiscal_year_id is not None:
+        year = db.get(CPFiscalYear, fiscal_year_id)
+        if (year is None or year.program_id not in (None, program_id)
+                or (kind == "unassigned" and year.program_id is None)):
+            raise HTTPException(422, "Período no disponible para este pendiente.")
     group = next((group for group in pending_groups(db, selected)
                   if group["kind"] == kind and group["fiscal_year_id"] == fiscal_year_id), None)
     pages = max(1, ((group["count"] if group else 0) + 49) // 50)

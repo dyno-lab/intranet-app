@@ -190,17 +190,64 @@ def remove_program(request: Request, program_id: int, token: str = Form(...), db
 @router.get("/fiscal-years")
 def fiscal_years(request: Request, db: Session = Depends(get_db),
                  context: CommunityContext = Depends(require_community_admin)):
-    return _render(request, "fiscal_years", context, **fiscal_year_management(db))
+    return _render(request, "fiscal_years", context, **fiscal_year_management(db, context))
+
+
+@router.post("/fiscal-years/program-period")
+def add_program_period(request: Request, program_id: int = Form(...), code: str = Form(""),
+                       name: str = Form(""), start_date: date | None = Form(None),
+                       end_date: date | None = Form(None), calendar_from: int | None = Form(None),
+                       copy_from: int | None = Form(None), token: str = Form(...),
+                       db: Session = Depends(get_db), context: CommunityContext = Depends(require_community_admin)):
+    validate_csrf(request, token)
+    require_programs(context, [program_id])
+    try:
+        if calendar_from is not None:
+            dates = db.execute(select(CPFiscalYear.start_date, CPFiscalYear.end_date).where(
+                CPFiscalYear.fiscal_year_id == calendar_from)).one_or_none()
+            if dates is None:
+                raise ValueError("Seleccione un calendario existente.")
+            if ((start_date is not None and start_date != dates.start_date) or
+                    (end_date is not None and end_date != dates.end_date)):
+                raise ValueError("Las fechas del calendario han cambiado. Actualice la página y vuelva a seleccionarlo.")
+            start_date, end_date = dates
+        if start_date is None or end_date is None:
+            raise ValueError("Seleccione un calendario o indique las fechas de inicio y fin.")
+        program = next(item for item in context.visible_programs if item.program_id == program_id)
+        code = code.strip() or f"{program.code}-{start_date:%Y%m%d}-{end_date:%Y%m%d}"
+        name = name.strip() or f"{program.code} · {start_date:%d/%m/%Y} al {end_date:%d/%m/%Y}"
+        fiscal = create_fiscal_year(db, code, name, start_date, end_date, program_id=program_id)
+        if copy_from is not None:
+            copy_fiscal_configuration(db, copy_from, fiscal.fiscal_year_id)
+        db.commit()
+    except (ValueError, IntegrityError) as exc:
+        db.rollback()
+        return _redirect("/community/fiscal-years", error=str(exc) if isinstance(exc, ValueError)
+                         else "Ya existe un período con ese código o calendario para el programa.")
+    return _redirect("/community/fiscal-years", message="Período fiscal creado para el programa.")
 
 
 @router.post("/fiscal-years")
 def add_fiscal_year(request: Request, code: str = Form(...), name: str = Form(...),
                     start_date: date = Form(...), end_date: date = Form(...),
                     copy_from: str = Form(""),
+                    program_id: int | None = Form(None),
                     token: str = Form(...), db: Session = Depends(get_db),
                     context: CommunityContext = Depends(require_community_admin)):
+    # Compatibility with previously issued general-administration forms.
     validate_csrf(request, token)
+    if program_id is not None:
+        if copy_from and not copy_from.isdecimal():
+            return _redirect("/community/fiscal-years", error="Seleccione un período de origen válido.")
+        return add_program_period(request, program_id=program_id, code=code, name=name,
+                                  start_date=start_date, end_date=end_date, calendar_from=None,
+                                  copy_from=int(copy_from) if copy_from else None,
+                                  token=token, db=db, context=context)
+    if context.selected_program_id is not None:
+        raise HTTPException(403, "Los períodos compartidos anteriores se administran desde Administración general.")
     try:
+        if db.scalar(select(CPFiscalYear.fiscal_year_id).where(CPFiscalYear.program_id.is_not(None)).limit(1)) is not None:
+            raise ValueError("Seleccione un programa en el formulario de períodos fiscales.")
         fiscal = create_fiscal_year(db, code, name, start_date, end_date)
         if copy_from:
             copy_fiscal_configuration(db, int(copy_from), fiscal.fiscal_year_id)

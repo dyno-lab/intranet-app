@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.models.community import CPFiscalYear, CPProgram
 from app.models.community_activity import CPActivity, CPFiscalActivity, CPADMServiceActivity, CPADMServiceType
+from app.services.community_period_scope import require_period_program
 
 
 GOAL_TYPE_OPTIONS = (
@@ -79,10 +80,12 @@ def _locked_fiscal_year(db: Session, fiscal_year_id: int) -> CPFiscalYear | None
     return db.scalar(statement.execution_options(populate_existing=True))
 
 
-def require_open_fiscal_year(db: Session, fiscal_year_id: int) -> CPFiscalYear:
+def require_open_fiscal_year(db: Session, fiscal_year_id: int, program_id: int | None = None) -> CPFiscalYear:
     year = _locked_fiscal_year(db, fiscal_year_id)
     if year is None or not year.is_active:
         raise ValueError("Año fiscal no disponible.")
+    if program_id is not None:
+        require_period_program(year, program_id)
     if year.status != "active":
         raise ValueError("El año fiscal está cerrado. Debe reabrirlo para modificar su configuración.")
     return year
@@ -113,7 +116,7 @@ def create_activity(db: Session, *, program_id: int, code: str, description: str
     if not years:
         raise ValueError("Seleccione al menos un año fiscal abierto para la actividad.")
     for year_id in years:
-        require_open_fiscal_year(db, year_id)
+        require_open_fiscal_year(db, year_id, program_id)
     code = _text(code, "Código de actividad", 50)
     key = code.upper()
     if len(key) > 50:
@@ -132,7 +135,7 @@ def create_activity(db: Session, *, program_id: int, code: str, description: str
 
 def associate_activity(db: Session, *, activity_id: int, program_id: int,
                        fiscal_year_id: int) -> CPFiscalActivity:
-    require_open_fiscal_year(db, fiscal_year_id)
+    require_open_fiscal_year(db, fiscal_year_id, program_id)
     _program(db, program_id)
     activity = _activity(db, activity_id, program_id)
     if not activity.is_active:
@@ -152,7 +155,7 @@ def _lock_activity_years(db: Session, activity_id: int, program_id: int) -> CPAc
     statement = select(CPFiscalActivity.fiscal_year_id).where(CPFiscalActivity.activity_id == activity_id)
     year_ids = set(db.scalars(statement))
     for year_id in sorted(year_ids):
-        require_open_fiscal_year(db, year_id)
+        require_open_fiscal_year(db, year_id, program_id)
     activity = _activity(db, activity_id, program_id)
     if set(db.scalars(statement)) != year_ids:
         raise ValueError("La asociación a años fiscales cambió. Recargue y vuelva a intentarlo.")
@@ -203,7 +206,7 @@ def _require_unused_activity(db: Session, activity_id: int, fiscal_year_id: int 
 
 
 def unassociate_activity(db: Session, *, activity_id: int, program_id: int, fiscal_year_id: int) -> None:
-    require_open_fiscal_year(db, fiscal_year_id)
+    require_open_fiscal_year(db, fiscal_year_id, program_id)
     _program(db, program_id)
     _activity(db, activity_id, program_id)
     association = db.get(CPFiscalActivity, (activity_id, fiscal_year_id))
@@ -227,7 +230,7 @@ def delete_activity(db: Session, *, activity_id: int, program_id: int) -> None:
 
 def set_activity_active(db: Session, *, activity_id: int, program_id: int,
                         fiscal_year_id: int, active: bool) -> CPFiscalActivity:
-    require_open_fiscal_year(db, fiscal_year_id)
+    require_open_fiscal_year(db, fiscal_year_id, program_id)
     _program(db, program_id)
     activity = _activity(db, activity_id, program_id)
     association = db.get(CPFiscalActivity, (activity_id, fiscal_year_id))
@@ -271,7 +274,7 @@ def _has_sessions(db: Session, *, fiscal_year_id: int, program_id: int,
 
 def create_adm_service_type(db: Session, *, program_id: int, fiscal_year_id: int,
                             name: str, sort_order: int = 0) -> CPADMServiceType:
-    require_open_fiscal_year(db, fiscal_year_id)
+    require_open_fiscal_year(db, fiscal_year_id, program_id)
     _program(db, program_id)
     name, key = _service_name(name)
     order = _sort_order(sort_order)
@@ -288,7 +291,7 @@ def create_adm_service_type(db: Session, *, program_id: int, fiscal_year_id: int
 
 
 def _service(db: Session, service_type_id: int, program_id: int, fiscal_year_id: int) -> CPADMServiceType:
-    require_open_fiscal_year(db, fiscal_year_id)
+    require_open_fiscal_year(db, fiscal_year_id, program_id)
     _program(db, program_id)
     service = db.get(CPADMServiceType, service_type_id)
     if service is None or service.program_id != program_id or service.fiscal_year_id != fiscal_year_id:
@@ -379,13 +382,22 @@ def copy_fiscal_configuration(db: Session, source_fiscal_year_id: int, target_fi
              for year_id in sorted((source_fiscal_year_id, target_fiscal_year_id))}
     if years[source_fiscal_year_id] is None:
         raise ValueError("Año fiscal de origen no encontrado.")
-    require_open_fiscal_year(db, target_fiscal_year_id)
+    target = require_open_fiscal_year(db, target_fiscal_year_id)
+    source = years[source_fiscal_year_id]
+    if source.program_id is not None and source.program_id != target.program_id:
+        raise ValueError("Seleccione una configuración de origen del mismo programa.")
     for model in (CPFiscalActivity, CPADMServiceType):
         if db.scalar(select(model).where(model.fiscal_year_id == target_fiscal_year_id).limit(1)) is not None:
             raise ValueError("El año fiscal de destino ya tiene configuración. La copia requiere un año sin configuración.")
-    activities = db.scalars(select(CPFiscalActivity).where(CPFiscalActivity.fiscal_year_id == source_fiscal_year_id)).all()
-    services = db.scalars(select(CPADMServiceType).where(CPADMServiceType.fiscal_year_id == source_fiscal_year_id)).all()
-    mappings = db.scalars(select(CPADMServiceActivity).where(CPADMServiceActivity.fiscal_year_id == source_fiscal_year_id)).all()
+    def source_rows(model):
+        query = select(model).where(model.fiscal_year_id == source_fiscal_year_id)
+        if target.program_id is not None:
+            query = query.where(model.program_id == target.program_id)
+        return db.scalars(query).all()
+
+    activities = source_rows(CPFiscalActivity)
+    services = source_rows(CPADMServiceType)
+    mappings = source_rows(CPADMServiceActivity)
     db.add_all([CPFiscalActivity(activity_id=row.activity_id, fiscal_year_id=target_fiscal_year_id,
                                 program_id=row.program_id, is_active=row.is_active,
                                 goal_type=row.goal_type, goal_value=row.goal_value,

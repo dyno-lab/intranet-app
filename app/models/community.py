@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timezone
 
-from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Integer, String, Unicode, UniqueConstraint
+from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Index, Integer, String, Unicode, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -31,9 +31,13 @@ class CPFiscalYear(Base):
     __table_args__ = (
         CheckConstraint("end_date >= start_date", name="CK_cp_fiscal_year_dates"),
         CheckConstraint("status IN ('active', 'closed')", name="CK_cp_fiscal_year_status"),
+        Index("UX_cp_fiscal_program_dates", "program_id", "start_date", "end_date", unique=True,
+              mssql_where=text("program_id IS NOT NULL"), sqlite_where=text("program_id IS NOT NULL")),
     )
 
     fiscal_year_id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    # Existing shared periods keep their original identity, transactions and closing history.
+    program_id: Mapped[int | None] = mapped_column(ForeignKey("cp_programs.program_id"))
     code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
     name: Mapped[str] = mapped_column(Unicode(150), nullable=False)
     start_date: Mapped[date] = mapped_column(Date, nullable=False)

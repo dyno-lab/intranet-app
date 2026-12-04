@@ -24,6 +24,7 @@ from app.models.user import User
 from app.services import community_attendance as attendance_service
 from app.services.community_participants import AGE_RANGES
 from app.services.community_fiscal import require_fiscal_writable, snapshot_for_participant
+from app.services.community_period_scope import visible_fiscal_years
 from app.services.community_operations import (
     create_activity_session, set_session_attendance,
     create_grade_report, save_grade_item, grade_period, grade_participant_ids,
@@ -66,8 +67,9 @@ def _snapshots(db: Session, fiscal_year_id: int, participant_ids):
 def _filters(db: Session, cp: CommunityContext, fiscal_year_id: int | None, program_id: int | None):
     if program_id is not None:
         require_programs(cp, [program_id])
-    years = db.scalars(select(CPFiscalYear).order_by(CPFiscalYear.start_date.desc())).all()
-    if fiscal_year_id is not None and not any(year.fiscal_year_id == fiscal_year_id for year in years):
+    years = visible_fiscal_years(db, cp.visible_program_ids)
+    if fiscal_year_id is not None and not any(year.fiscal_year_id == fiscal_year_id and
+            (program_id is None or year.program_id in (None, program_id)) for year in years):
         raise HTTPException(404, "Año fiscal no disponible.")
     return years
 
@@ -325,9 +327,13 @@ def grades_index(request: Request, fiscal_year_id: int | None = None, program_id
     if program_id is None:
         return _render(request, "school_grades", cp, report=None, program=None, return_query="")
     program = next(program for program in cp.visible_programs if program.program_id == program_id)
+    years = [year for year in years if year.program_id in (None, program_id)]
     if fiscal_year_id is None and years:
         open_years = [fiscal for fiscal in years if fiscal.is_active and fiscal.status == "active"]
-        current = next((fiscal for fiscal in open_years if fiscal.start_date <= date.today() <= fiscal.end_date), None)
+        current = next((fiscal for fiscal in open_years if fiscal.program_id == program_id
+                        and fiscal.start_date <= date.today() <= fiscal.end_date), None)
+        if current is None:
+            current = next((fiscal for fiscal in open_years if fiscal.start_date <= date.today() <= fiscal.end_date), None)
         fiscal_year_id = (current or next(iter(open_years), years[0])).fiscal_year_id
     selected_fiscal = next((fiscal for fiscal in years if fiscal.fiscal_year_id == fiscal_year_id), None)
     query = select(CPGradeReport, CPProgram, CPFiscalYear, User.username).join(

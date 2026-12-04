@@ -18,6 +18,7 @@ from app.models.community_fiscal import CPFiscalEnrollment, CPFiscalParticipant,
 from app.services.community_fiscal import (discharge_participant, enroll_participant, remove_fiscal_participant,
     reactivate_participant, set_fiscal_lock, set_fiscal_status, set_snapshot_freeze, sync_participants)
 from app.services.community_fiscal_participants import fiscal_participant_lists
+from app.services.community_period_scope import visible_fiscal_years
 from app.services.community_years import edit_fiscal_year
 
 router = APIRouter(prefix="/community", tags=["community-fiscal"])
@@ -34,6 +35,7 @@ def _render(request, name, context, **values):
     return templates.TemplateResponse(request=request, name=f"community/{name}.html", context={
         "request": request, "current_user": context.user, "cp": context,
         "csrf_token": csrf_token(request), "today": date.today(),
+        "program_codes": {p.program_id: p.code for p in context.visible_programs},
         "message": request.query_params.get("msg"), "error": request.query_params.get("error"), **values,
     })
 
@@ -43,13 +45,34 @@ def _redirect(path, fiscal_year_id, *, message=None, error=None):
                             **({"error": error} if error else {"msg": message})}), status_code=303)
 
 
-def _years(db, fiscal_year_id):
-    years = db.scalars(select(CPFiscalYear).where(CPFiscalYear.is_active == True)  # noqa: E712
-                      .order_by(CPFiscalYear.start_date.desc())).all()
+def _years(db, fiscal_year_id, program_ids):
+    years = visible_fiscal_years(db, program_ids, active_only=True)
     selected = next((year for year in years if year.fiscal_year_id == fiscal_year_id), None)
     if fiscal_year_id is not None and selected is None:
         raise HTTPException(404, "Año fiscal no disponible.")
-    return years, selected or (years[0] if years else None)
+    if selected is None and years:
+        if not any(year.program_id is not None for year in years):
+            selected = years[0]
+        else:
+            open_years = [year for year in years if year.status == "active"]
+            if len(open_years) == 1:
+                selected = open_years[0]
+            elif len(years) == 1:
+                selected = years[0]
+    return years, selected
+
+
+def _visible_period(db, context, fiscal_year_id):
+    year = db.get(CPFiscalYear, fiscal_year_id)
+    if year is None or (year.program_id is not None and year.program_id not in context.visible_program_ids):
+        raise HTTPException(404, "Período fiscal no disponible en sus programas.")
+    return year
+
+
+def _check_period_admin_scope(db, context, fiscal_year_id):
+    year = _visible_period(db, context, fiscal_year_id)
+    if year.program_id is None and context.selected_program_id is not None:
+        raise HTTPException(403, "Los años compartidos se administran desde Administración general.")
 
 
 def _participant_query(context):
@@ -69,7 +92,7 @@ def _visible_participant(db, context, participant_id):
 @router.get("/fiscal-participants")
 def fiscal_participants(request: Request, fiscal_year_id: int | None = None,
                         db: Session = Depends(get_db), context: CommunityContext = Depends(_supervisor)):
-    years, selected = _years(db, fiscal_year_id)
+    years, selected = _years(db, fiscal_year_id, context.visible_program_ids)
     state = db.get(CPFiscalState, selected.fiscal_year_id) if selected else None
     return _render(request, "fiscal_participants", context, years=years, selected_year=selected,
                    state=state, **fiscal_participant_lists(db, context,
@@ -90,7 +113,13 @@ def synchronize(request: Request, fiscal_year_id: int = Form(...), participant_i
     validate_csrf(request, token)
     if len(set(participant_ids)) > 100:
         raise HTTPException(422, "Seleccione hasta 100 expedientes por operación.")
-    allowed = set(db.scalars(_participant_query(context).with_only_columns(CPParticipant.participant_id)
+    year = _visible_period(db, context, fiscal_year_id)
+    query = _participant_query(context)
+    if year.program_id is not None:
+        query = query.where(select(CPParticipantProgram.participant_id).where(
+            CPParticipantProgram.participant_id == CPParticipant.participant_id,
+            CPParticipantProgram.program_id == year.program_id).exists())
+    allowed = set(db.scalars(query.with_only_columns(CPParticipant.participant_id)
                             .where(CPParticipant.participant_id.in_(participant_ids))).all())
     if set(participant_ids) != allowed:
         raise HTTPException(403, "Uno o más expedientes no están disponibles para los programas seleccionados.")
@@ -111,6 +140,7 @@ def remove_participant_from_year(request: Request, participant_id: int, fiscal_y
                                  context: CommunityContext = Depends(_supervisor)):
     validate_csrf(request, token)
     _visible_participant(db, context, participant_id)
+    _visible_period(db, context, fiscal_year_id)
     try:
         remove_fiscal_participant(db, participant_id=participant_id, fiscal_year_id=fiscal_year_id,
             allowed_program_ids=context.visible_program_ids, actor_user_id=context.user.user_id)
@@ -127,13 +157,15 @@ def remove_participant_from_year(request: Request, participant_id: int, fiscal_y
 def participant_memberships(request: Request, participant_id: int, fiscal_year_id: int | None = None,
                             db: Session = Depends(get_db), context: CommunityContext = Depends(require_community_context)):
     participant = _visible_participant(db, context, participant_id)
-    years, selected = _years(db, fiscal_year_id)
     associations = db.execute(select(CPParticipantProgram, CPProgram).join(
         CPProgram, CPProgram.program_id == CPParticipantProgram.program_id).where(
         CPParticipantProgram.participant_id == participant_id,
         CPParticipantProgram.program_id.in_(context.visible_program_ids)).order_by(CPProgram.code)).all()
     rows = []
+    years, selected = _years(db, fiscal_year_id, {link.program_id for link, _ in associations})
     for association, program in associations:
+        if selected and selected.program_id not in (None, program.program_id):
+            continue
         enrollment = db.scalar(select(CPFiscalEnrollment).where(
             CPFiscalEnrollment.participant_id == participant_id,
             CPFiscalEnrollment.program_id == program.program_id,
@@ -158,6 +190,7 @@ def change_membership(request: Request, participant_id: int, fiscal_year_id: int
                       db: Session = Depends(get_db), context: CommunityContext = Depends(require_community_writer)):
     validate_csrf(request, token)
     require_programs(context, [program_id])
+    _visible_period(db, context, fiscal_year_id)
     _visible_participant(db, context, participant_id)
     values = dict(participant_id=participant_id, program_id=program_id, fiscal_year_id=fiscal_year_id,
                   actor_user_id=context.user.user_id, reason=reason, observation=observation)
@@ -184,6 +217,7 @@ def fiscal_status(request: Request, fiscal_year_id: int, action: str = Form(...)
                   return_to: str = Form(''), closure_note: str | None = Form(None),
                   db: Session = Depends(get_db), context: CommunityContext = Depends(require_community_admin)):
     validate_csrf(request, token)
+    _check_period_admin_scope(db, context, fiscal_year_id)
     try:
         if action not in {"close", "reopen"}:
             raise ValueError("Seleccione cerrar o reabrir.")
@@ -203,6 +237,7 @@ def fiscal_freeze(request: Request, fiscal_year_id: int, action: str = Form(...)
                   return_to: str = Form(''),
                   db: Session = Depends(get_db), context: CommunityContext = Depends(require_community_admin)):
     validate_csrf(request, token)
+    _check_period_admin_scope(db, context, fiscal_year_id)
     try:
         if action not in {"freeze", "unfreeze"}:
             raise ValueError("Seleccione congelar o descongelar.")
@@ -225,6 +260,7 @@ def fiscal_periods(request: Request, fiscal_year_id: int, locked_through: str = 
                    return_to: str = Form(''), period_lock_note: str | None = Depends(_period_note),
                    db: Session = Depends(get_db), context: CommunityContext = Depends(require_community_admin)):
     validate_csrf(request, token)
+    _check_period_admin_scope(db, context, fiscal_year_id)
     try:
         closing_date = date.fromisoformat(locked_through) if locked_through else None
         set_fiscal_lock(db, fiscal_year_id, locked_through=closing_date, actor_user_id=context.user.user_id,
@@ -247,6 +283,7 @@ def update_fiscal_year(request: Request, fiscal_year_id: int, code: str = Form(.
                        start_date: str = Form(...), end_date: str = Form(...), token: str = Form(...),
                        db: Session = Depends(get_db), context: CommunityContext = Depends(require_community_admin)):
     validate_csrf(request, token)
+    _check_period_admin_scope(db, context, fiscal_year_id)
     try:
         edit_fiscal_year(db, fiscal_year_id, code=code, name=name, start_date=start_date, end_date=end_date)
         db.commit()
@@ -254,4 +291,4 @@ def update_fiscal_year(request: Request, fiscal_year_id: int, code: str = Form(.
         db.rollback()
         return _year_redirect(fiscal_year_id, 'fiscal-years', error=str(exc) if isinstance(exc, ValueError)
                               else 'Ya existe un año fiscal con ese código.')
-    return _year_redirect(fiscal_year_id, 'fiscal-years', message='Año fiscal actualizado para todos los programas de Comunidad.')
+    return _year_redirect(fiscal_year_id, 'fiscal-years', message='Período fiscal actualizado.')

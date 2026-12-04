@@ -42,7 +42,9 @@ def participant_record(db, context, participant_id, params):
     today = date.today()
     years = db.scalars(select(CPFiscalYear).join(CPFiscalParticipant,
         CPFiscalParticipant.fiscal_year_id == CPFiscalYear.fiscal_year_id).where(
-        CPFiscalParticipant.participant_id == participant_id).order_by(CPFiscalYear.start_date.desc())).all()
+        CPFiscalParticipant.participant_id == participant_id,
+        or_(CPFiscalYear.program_id.is_(None), CPFiscalYear.program_id.in_(context.visible_program_ids)),
+    ).order_by(CPFiscalYear.start_date.desc(), CPFiscalYear.code)).all()
     year_id, program_id = _number(params, 'fiscal_year_id'), _number(params, 'program_id')
     selected_year = next((y for y in years if y.fiscal_year_id == year_id), None)
     if year_id is not None and selected_year is None:
@@ -118,7 +120,8 @@ def participant_record(db, context, participant_id, params):
     for year in years:
         matching = [(enrollment, program) for enrollment, program in enrollments if enrollment.fiscal_year_id == year.fiscal_year_id]
         if not matching:
-            fiscal_rows.append({'year': year, 'program': None, 'status': 'Sin alta en sus programas'})
+            owner = next((p for p in context.visible_programs if p.program_id == year.program_id), None)
+            fiscal_rows.append({'year': year, 'program': owner, 'status': 'Sin alta en sus programas'})
         for enrollment, program in matching:
             effective_date = min(today, year.end_date)
             intervals = periods[enrollment.enrollment_id]

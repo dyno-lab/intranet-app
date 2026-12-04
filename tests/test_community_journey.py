@@ -114,3 +114,51 @@ class CommunityJourneyTests(unittest.TestCase):
             self.assertEqual(snapshot_for_participant(db, pid, next_id)["nombre"], "Nombre actual")
             self.assertEqual(snapshot_for_participant(db, pid, fiscal_id)["nombre"], "Ana")
         self.assertTrue(self.mssql_selects, "The journey must compile its real SELECT statements for SQL Server.")
+
+    def test_shared_calendar_independent_close_sync_alerts_and_reports(self):
+        self.csrf = self.login()
+        url = "/community/fiscal-years/program-period"
+        self.post(url, program_id=self.voca_id, start_date="2024-07-01", end_date="2025-06-30")
+        with Session(self.engine) as db:
+            annual = db.scalar(select(CPFiscalYear.fiscal_year_id).where(CPFiscalYear.program_id == self.voca_id))
+        self.post(url, program_id=self.tanf_id, calendar_from=annual)
+        with Session(self.engine) as db:
+            reused = db.scalar(select(CPFiscalYear.fiscal_year_id).where(CPFiscalYear.program_id == self.tanf_id))
+            self.assertNotEqual(reused, annual)
+
+        data = self.participant_data(self.csrf, fecha_solicitud="2024-07-01")
+        record_path = self.post("/community/participants", **data).headers["location"].split("?")[0]
+        with Session(self.engine) as db:
+            pid = db.scalar(select(CPParticipant.participant_id))
+        for program_id, year_id in [(self.voca_id, annual), (self.tanf_id, reused)]:
+            selection = {"program_id": program_id, "fiscal_year_id": year_id}
+            self.post("/community/fiscal-participants/sync", fiscal_year_id=year_id, participant_ids=[pid])
+            self.post(record_path + "/memberships", **selection, action="enroll", effective_date="2024-07-01", reason="Alta")
+            self.post("/community/activities", **selection, fiscal_year_ids=[year_id], code="TALLER")
+            with Session(self.engine) as db:
+                activity_id = db.scalar(select(CPActivity.activity_id).where(CPActivity.program_id == program_id))
+            session = self.post("/community/attendance", **selection, activity_id=activity_id, session_date="2024-07-10")
+            self.post(session.headers["location"].split("?")[0], present_participant_ids=[pid])
+
+        def report(year_id, programs, kind):
+            response = self.client.get("/community/reports", params={"fiscal_year_id": year_id, "program_ids": programs,
+                "report_type": kind, "period_type": "custom", "start_date": "2024-07-01", "end_date": "2024-07-31"})
+            self.assertEqual(response.status_code, 200, response.text[:300])
+            return response.context["result"]
+
+        original_rows = report(annual, [self.voca_id], "bonafide")["rows"]
+        self.post(f"/community/fiscal-years/{annual}/status", action="close")
+        self.post(record_path + "/edit", **{**data, "pueblo": "Mayagüez"})
+        dashboard = self.client.get("/community/participants/new").context["dashboard"]
+        self.assertEqual({r["program_id"]: r["pending_sync_count"] for r in dashboard["program_rows"]},
+                         {self.voca_id: 0, self.tanf_id: 1, self.icp_id: 0})
+        alert_tasks = self.client.get("/community/alerts").context["items"]
+        self.assertEqual([(task["program"].program_id, task["fiscal_year_id"], task["count"]) for task in alert_tasks],
+                         [(self.tanf_id, reused, 1)])
+        self.post("/community/fiscal-participants/sync", fiscal_year_id=reused, participant_ids=[pid], mode="pending")
+        self.assertEqual(self.client.get("/community/alerts").context["items"], [])
+        self.assertEqual(report(annual, [self.voca_id], "bonafide")["rows"], original_rows)
+        self.assertIn("Mayagüez", report(reused, [self.tanf_id], "bonafide")["rows"][0])
+        consolidated = report(0, [self.voca_id, self.tanf_id], "por-programa")
+        self.assertEqual((consolidated["unique_count"], consolidated["attendance_count"]), (1, 2))
+        self.assertEqual([row[1:] for row in consolidated["rows"]], [[1, 1], [1, 1], [1, 2]])

@@ -1,7 +1,7 @@
 """Read-only registration dashboard and roster, always scoped to visible programs."""
 from calendar import monthrange
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import urlencode
 
 from fastapi import HTTPException
@@ -9,7 +9,7 @@ from sqlalchemy import and_, func, or_, select
 
 from app.models.community import CPFiscalYear, CPParticipant, CPParticipantProgram, CPProgram
 from app.models.community_catalog import CPProfileField, CPProfileValue
-from app.models.community_fiscal import CPFiscalParticipant, CPFiscalState
+from app.models.community_fiscal import CPFiscalEnrollment, CPFiscalParticipant, CPFiscalState, CPEnrollmentPeriod
 from app.services.community_fiscal import build_participant_snapshot, comparable_snapshot
 from app.services.community_identity import linked_participant_ids
 
@@ -107,75 +107,137 @@ def program_links(db, context, participant_ids):
     return links
 
 
+def _sync_link(person, year, program_ids, kind, program_codes):
+    params = {'q': person.expediente_num}
+    if year is not None:
+        params = {'fiscal_year_id': year.fiscal_year_id, **params}
+    assigned = kind == 'pending'
+    if assigned:
+        params['sync_filter'] = 'pending'
+    else:
+        params['available_filter'] = 'review' if year else 'never'
+    label = year.code if year else 'Añadir al año fiscal'
+    if year and year.program_id is not None:
+        label = f'{program_codes[year.program_id]} · {label}'
+    return {'kind': kind, 'label': label, 'program_ids': program_ids,
+            'fiscal_year_id': year.fiscal_year_id if year else None,
+            'url': '/community/fiscal-participants?' + urlencode(params)
+                   + ('#assigned-participants' if assigned else '#available-participants')}
+
+
+def continuing_memberships(db, visible_ids, program_ids):
+    # Review renewal only when the person was active on the preceding period's
+    # final day. Reading dated enrollments also covers transitions from shared years.
+    rows = db.execute(select(CPFiscalEnrollment.participant_id, CPFiscalEnrollment.program_id,
+                            CPFiscalYear.end_date).join(
+        CPFiscalYear, CPFiscalYear.fiscal_year_id == CPFiscalEnrollment.fiscal_year_id).join(
+        CPEnrollmentPeriod, CPEnrollmentPeriod.enrollment_id == CPFiscalEnrollment.enrollment_id).where(
+        CPFiscalEnrollment.participant_id.in_(visible_ids), CPFiscalEnrollment.program_id.in_(program_ids),
+        CPEnrollmentPeriod.start_date <= CPFiscalYear.end_date,
+        or_(CPEnrollmentPeriod.end_date.is_(None), CPEnrollmentPeriod.end_date > CPFiscalYear.end_date)))
+    return set(rows)
+
+
+def incorporation_candidate(person, program_link, year, continuing):
+    association_date = program_link.created_at.date()
+    if any(day is not None and year.start_date <= day <= year.end_date
+           for day in (person.fecha_solicitud, association_date)):
+        return True
+    return (year.start_date > date.min and
+            (person.participant_id, year.program_id, year.start_date - timedelta(days=1)) in continuing)
+
+
 def _participant_sync_state(db, context, participant_ids=None):
     scoped = participant_query(context)
     if participant_ids is not None:
         scoped = scoped.where(CPParticipant.participant_id.in_(participant_ids))
     visible_ids = scoped.with_only_columns(CPParticipant.participant_id)
     people = {p.participant_id: p for p in db.scalars(scoped)}
-    associations = defaultdict(list)
+    associations, registered = defaultdict(list), defaultdict(set)
+    codes = {p.program_id: p.code for p in context.visible_programs}
     for link in db.scalars(select(CPParticipantProgram).where(CPParticipantProgram.participant_id.in_(visible_ids))):
         associations[link.participant_id].append(link)
+        if link.program_id in codes:
+            registered[link.program_id].add(link.participant_id)
     profiles = defaultdict(list)
     for field, value in db.execute(select(CPProfileField, CPProfileValue).join(
         CPProfileValue, CPProfileValue.field_id == CPProfileField.field_id
     ).where(CPProfileValue.participant_id.in_(visible_ids))):
         profiles[value.participant_id].append((field, value))
-    assigned, pending, associated = set(), set(), set()
-    pending_years = defaultdict(list)
-    current = {}
-    for snapshot, year, frozen in db.execute(select(CPFiscalParticipant, CPFiscalYear, CPFiscalState.snapshots_frozen).join(
-        CPFiscalYear, CPFiscalYear.fiscal_year_id == CPFiscalParticipant.fiscal_year_id
-    ).outerjoin(CPFiscalState, CPFiscalState.fiscal_year_id == CPFiscalParticipant.fiscal_year_id).where(
-        CPFiscalParticipant.participant_id.in_(visible_ids),
-    ).order_by(CPFiscalYear.start_date.desc(), CPFiscalYear.fiscal_year_id.desc())):
-        pid = snapshot.participant_id
-        associated.add(pid)
-        if not year.is_active or year.status != "active":
-            continue
-        assigned.add(pid)
-        if frozen:
-            continue
-        if pid not in current:
-            current[pid] = build_participant_snapshot(db, people[pid], profile_rows=profiles[pid],
-                                                     program_rows=associations[pid])
-        historical = comparable_snapshot(snapshot, associations[pid])
-        if historical != current[pid]:
-            pending.add(pid)
-            pending_years[pid].append({'label': year.code, 'fiscal_year_id': year.fiscal_year_id,
-                'url': '/community/fiscal-participants?' + urlencode({
-                    'fiscal_year_id': year.fiscal_year_id, 'q': people[pid].expediente_num,
-                    'sync_filter': 'pending'}) + '#assigned-participants'})
+    period_scope = or_(CPFiscalYear.program_id.is_(None), CPFiscalYear.program_id.in_(codes))
+    years = db.execute(select(CPFiscalYear, CPFiscalState.snapshots_frozen).outerjoin(
+        CPFiscalState, CPFiscalState.fiscal_year_id == CPFiscalYear.fiscal_year_id).where(period_scope).order_by(
+        CPFiscalYear.start_date.desc(), CPFiscalYear.fiscal_year_id.desc())).all()
+    snapshots = {(row.participant_id, row.fiscal_year_id): row for row in db.scalars(
+        select(CPFiscalParticipant).join(CPFiscalYear, CPFiscalYear.fiscal_year_id == CPFiscalParticipant.fiscal_year_id)
+        .where(CPFiscalParticipant.participant_id.in_(visible_ids), period_scope))}
+    scoped_programs = {year.program_id for year, _ in years if year.program_id is not None}
+    continuing = continuing_memberships(db, visible_ids, scoped_programs) if scoped_programs else set()
+    assigned, pending = defaultdict(set), defaultdict(set)
     notices = {}
-    for pid, participant in people.items():
-        if pid in pending:
-            notices[pid] = {'kind': 'pending', 'label': 'Pendiente de sincronización',
-                            'links': pending_years[pid]}
-        elif pid not in associated:
-            notices[pid] = {'kind': 'unassigned', 'label': 'Pendiente de añadir a un año fiscal',
-                'links': [{'label': 'Añadir al año fiscal', 'url': '/community/fiscal-participants?' + urlencode({
-                    'q': participant.expediente_num, 'available_filter': 'never'}) + '#available-participants'}]}
-    return people, assigned, pending, notices
+    for pid, person in people.items():
+        links = associations[pid]
+        owned_links = {link.program_id: link for link in links if link.program_id in codes}
+        actions = []
+        has_visible_copy = False
+        current = {}
+        for year, frozen in years:
+            owner = year.program_id
+            if owner is not None and owner not in owned_links:
+                continue
+            row = snapshots.get((pid, year.fiscal_year_id))
+            if row is not None:
+                has_visible_copy = True
+            if not year.is_active or year.status != 'active':
+                continue
+            targets = set(owned_links) if owner is None else {owner}
+            if row is None:
+                if owner is not None and not frozen and incorporation_candidate(person, owned_links[owner], year, continuing):
+                    actions.append(_sync_link(person, year, targets, 'unassigned', codes))
+                continue
+            for program_id in targets:
+                assigned[program_id].add(pid)
+            if frozen:
+                continue
+            contextual_links = links if owner is None else [owned_links[owner]]
+            if owner not in current:
+                current[owner] = build_participant_snapshot(db, person, profile_rows=profiles[pid],
+                                                            program_rows=contextual_links)
+            if comparable_snapshot(row, contextual_links) != current[owner]:
+                for program_id in targets:
+                    pending[program_id].add(pid)
+                actions.append(_sync_link(person, year, targets, 'pending', codes))
+        # Original records with only shared years retain their general first-assignment notice.
+        legacy_targets = set(owned_links) - scoped_programs
+        if legacy_targets and not has_visible_copy:
+            actions.append(_sync_link(person, None, legacy_targets, 'unassigned', codes))
+        if actions:
+            kinds = {action['kind'] for action in actions}
+            if len(kinds) > 1:
+                kind, label = 'mixed', 'Pendientes de incorporación y sincronización'
+            elif 'pending' in kinds:
+                kind, label = 'pending', 'Pendiente de sincronización'
+            else:
+                kind, label = 'unassigned', 'Pendiente de añadir a un año fiscal'
+            notices[pid] = {'kind': kind, 'label': label, 'links': actions}
+    return registered, assigned, pending, notices
 
 
 def participant_sync_notices(db, context, participant_ids=None):
-    """Distinguish missing fiscal association from changed writable snapshots."""
     return _participant_sync_state(db, context, participant_ids)[3]
 
 
 def registration_dashboard(db, context):
-    people, assigned, pending, notices = _participant_sync_state(db, context)
-    program_people = defaultdict(set)
-    for pid, program_id in db.execute(select(CPParticipantProgram.participant_id, CPParticipantProgram.program_id).where(
-        CPParticipantProgram.program_id.in_(context.visible_program_ids))):
-        program_people[program_id].add(pid)
+    registered, assigned, pending, notices = _participant_sync_state(db, context)
 
-    def counts(ids):
-        return {"registered_count": len(ids), "assigned_count": len(ids & assigned),
-                "pending_sync_count": len(ids & pending)}
+    def counts(people, associated, changed):
+        return {"registered_count": len(people), "assigned_count": len(associated),
+                "pending_sync_count": len(changed)}
 
-    return {"totals": counts(set(people)), "sync_notices": notices, "program_rows": [
-        {"program_id": p.program_id, "label": f"{p.code} · {p.name}", **counts(program_people[p.program_id])}
+    totals = counts(*(set().union(*groups.values()) for groups in (registered, assigned, pending)))
+    return {"totals": totals, "sync_notices": notices, "program_rows": [
+        {"program_id": p.program_id, "label": f"{p.code} · {p.name}",
+         **counts(registered[p.program_id], assigned[p.program_id], pending[p.program_id])}
         for p in context.visible_programs]}
 
 

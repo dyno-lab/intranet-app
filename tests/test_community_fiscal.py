@@ -206,7 +206,7 @@ class CommunityFiscalTests(_FiscalFixture):
         self.assertEqual(self.db.scalar(select(func.count()).select_from(CPFiscalEnrollment)), 0)
 
 
-class CommunityFiscalRouteTests(_FiscalFixture):
+class _FiscalRouteFixture(_FiscalFixture):
     def setUp(self):
         super().setUp()
         self.context = CommunityContext(self.actor, "admin", (self.voca, self.tanf))
@@ -229,6 +229,8 @@ class CommunityFiscalRouteTests(_FiscalFixture):
         self.client.close()
         super().tearDown()
 
+
+class CommunityFiscalRouteTests(_FiscalRouteFixture):
     def test_render_sync_and_membership_forms(self):
         response = self.client.get(f"/community/fiscal-participants?fiscal_year_id={self.year.fiscal_year_id}")
         self.assertEqual(response.status_code, 200, response.text)

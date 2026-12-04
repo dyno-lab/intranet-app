@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
 from app.core.community_access import CommunityContext, csrf_token, require_community_admin, require_programs, validate_csrf
-from app.models.community import CPFiscalYear
+from app.services.community_period_scope import visible_fiscal_years
 from app.models.community_activity import CPActivity, CPFiscalActivity, CPADMServiceActivity, CPADMServiceType
 from app.models.community_operations import CPActivitySession
 from app.services.community_activity import (
@@ -41,15 +41,16 @@ def _redirect(page: str, program_id: int, fiscal_year_id: int, *, message: str |
 
 
 def _selection(db: Session, context: CommunityContext, program_id: int | None, fiscal_year_id: int | None):
-    years = db.scalars(select(CPFiscalYear).order_by(CPFiscalYear.start_date.desc())).all()
     if program_id is None:
         program_id = context.selected_program_id
     if program_id is not None:
         require_programs(context, [program_id])
+    choices = visible_fiscal_years(db, context.visible_program_ids)
+    years = [year for year in choices if program_id is None or year.program_id in (None, program_id)]
     year = next((row for row in years if row.fiscal_year_id == fiscal_year_id), None)
     if fiscal_year_id is not None and year is None:
         raise HTTPException(404, "Año fiscal no encontrado.")
-    return years, program_id, year
+    return choices, years, program_id, year
 
 
 def _save(db: Session, action, *, page: str, program_id: int, fiscal_year_id: int, message: str):
@@ -69,7 +70,7 @@ def _save(db: Session, action, *, page: str, program_id: int, fiscal_year_id: in
 @router.get("/activities")
 def activities(request: Request, program_id: int | None = None, fiscal_year_id: int | None = None,
                db: Session = Depends(get_db), context: CommunityContext = Depends(require_community_admin)):
-    years, program_id, year = _selection(db, context, program_id, fiscal_year_id or None)
+    choices, years, program_id, year = _selection(db, context, program_id, fiscal_year_id or None)
     rows, available = [], []
     if program_id is not None:
         program_activities = db.scalars(select(CPActivity).where(CPActivity.program_id == program_id)
@@ -99,7 +100,7 @@ def activities(request: Request, program_id: int | None = None, fiscal_year_id: 
                          "can_delete": shared_editable and not any(link["used"] for link in links),
                          "unassigned_years": [fiscal for fiscal in years if fiscal.fiscal_year_id not in linked
                                               and fiscal.is_active and fiscal.status == "active"]})
-    return _render(request, "activities", context, years=years, program_id=program_id, year=year,
+    return _render(request, "activities", context, years=years, choices=choices, program_id=program_id, year=year,
                    rows=rows, available=available, goal_options=GOAL_TYPE_OPTIONS, format_goal=format_goal,
                    editable=not year or bool(year.is_active and year.status == "active"),
                    open_years=[fiscal for fiscal in years if fiscal.is_active and fiscal.status == "active"])
@@ -206,7 +207,7 @@ def remove_activity(request: Request, activity_id: int, token: str = Form(...), 
 @router.get("/adm")
 def adm(request: Request, program_id: int | None = None, fiscal_year_id: int | None = None,
         db: Session = Depends(get_db), context: CommunityContext = Depends(require_community_admin)):
-    years, program_id, year = _selection(db, context, program_id, fiscal_year_id)
+    choices, years, program_id, year = _selection(db, context, program_id, fiscal_year_id)
     services, activities, mappings = [], [], {}
     assigned_ids = set()
     if program_id is not None and year is not None:
@@ -225,7 +226,7 @@ def adm(request: Request, program_id: int | None = None, fiscal_year_id: int | N
         ).where(CPActivity.program_id == program_id, CPFiscalActivity.fiscal_year_id == year.fiscal_year_id,
                 CPActivity.is_active == True, CPFiscalActivity.is_active == True,  # noqa: E712
                 CPActivity.activity_id.not_in(assigned_ids)).order_by(CPActivity.code)).all()
-    return _render(request, "adm", context, years=years, program_id=program_id, year=year,
+    return _render(request, "adm", context, choices=choices, program_id=program_id, year=year,
                    services=services, activities=activities, mappings=mappings,
                    editable=bool(year and year.is_active and year.status == "active"))
 

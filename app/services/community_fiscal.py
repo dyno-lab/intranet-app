@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.models.community import CPFiscalYear, CPParticipant, CPParticipantProgram, CPProgram, _utcnow
 from app.models.community_fiscal import CPFiscalEnrollment, CPFiscalParticipant, CPFiscalState, CPEnrollmentPeriod
 from app.services.community import INTAKE_FIELDS, _date, _text, _validate_actor
+from app.services.community_period_scope import require_period_program
 
 
 SNAPSHOT_FIELDS = tuple(column.key for column in CPParticipant.__table__.columns
@@ -206,7 +207,7 @@ def sync_participants(db: Session, fiscal_year_id: int, participant_ids: Iterabl
                       *, actor_user_id: int, mode: str = "sync") -> int:
     if mode not in {"sync", "add", "pending"}:
         raise ValueError("Seleccione una acción de sincronización válida.")
-    require_fiscal_writable(db, fiscal_year_id, snapshots=True)
+    year = require_fiscal_writable(db, fiscal_year_id, snapshots=True)
     _validate_actor(actor_user_id)
     ids = sorted(set(participant_ids))
     if not ids:
@@ -224,6 +225,10 @@ def sync_participants(db: Session, fiscal_year_id: int, participant_ids: Iterabl
             continue
         links = db.scalars(select(CPParticipantProgram).where(
             CPParticipantProgram.participant_id == participant.participant_id)).all()
+        if year.program_id is not None:
+            links = [link for link in links if link.program_id == year.program_id]
+            if not links:
+                raise ValueError("El expediente no pertenece al programa de este período.")
         current = build_participant_snapshot(db, participant, program_rows=links)
         if mode == "pending" and comparable_snapshot(row, links) == current:
             continue
@@ -257,12 +262,15 @@ def remove_fiscal_participant(db: Session, *, participant_id: int, fiscal_year_i
                              allowed_program_ids: set[int], actor_user_id: int):
     from app.services.community import _participant_for_update
 
-    require_fiscal_writable(db, fiscal_year_id, snapshots=True)
+    year = require_fiscal_writable(db, fiscal_year_id, snapshots=True)
     _validate_actor(actor_user_id)
     _participant_for_update(db, participant_id)
     programs = set(db.scalars(select(CPParticipantProgram.program_id).where(
         CPParticipantProgram.participant_id == participant_id)))
-    if not programs or not programs.issubset(allowed_program_ids):
+    if year.program_id is not None:
+        if year.program_id not in allowed_program_ids or year.program_id not in programs:
+            raise ValueError("El expediente o el período no corresponde al programa seleccionado.")
+    elif not programs or not programs.issubset(allowed_program_ids):
         raise ValueError("El expediente pertenece a otros programas. Cambie a Administración general para quitarlo del año fiscal.")
     row = db.get(CPFiscalParticipant, (participant_id, fiscal_year_id))
     if row is None:
@@ -300,7 +308,8 @@ def is_enrolled_on(db: Session, participant_id: int, program_id: int,
 def _membership_context(db: Session, participant_id: int, program_id: int, fiscal_year_id: int,
                          event_date: date, actor_user_id: int) -> None:
     _validate_actor(actor_user_id)
-    require_fiscal_writable(db, fiscal_year_id, event_date)
+    year = require_fiscal_writable(db, fiscal_year_id, event_date)
+    require_period_program(year, program_id)
     program = db.get(CPProgram, program_id)
     if program is None or not program.is_active:
         raise ValueError("El programa no existe o está inactivo.")

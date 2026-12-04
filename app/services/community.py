@@ -109,7 +109,7 @@ def program_usage(db: Session, program_ids: Iterable[int]) -> tuple[set[int], se
         return set(), set()
     locked = set(db.scalars(select(CPParticipantProgram.program_id).where(CPParticipantProgram.program_id.in_(ids))))
     queries = [select(model.program_id).where(model.program_id.in_(ids)) for model in (
-        CPUserProgram, CPActivity, CPADMServiceType, CPFiscalEnrollment, CPActivitySession, CPGradeReport)]
+        CPUserProgram, CPActivity, CPADMServiceType, CPFiscalEnrollment, CPActivitySession, CPGradeReport, CPFiscalYear)]
     used = locked | set(db.scalars(queries[0].union(*queries[1:])))
     return locked, used
 
@@ -146,16 +146,27 @@ def delete_program(db: Session, program_id: int) -> None:
     db.flush()
 
 
-def create_fiscal_year(db: Session, code: str, name: str, start_date: date, end_date: date) -> CPFiscalYear:
+def create_fiscal_year(db: Session, code: str, name: str, start_date: date, end_date: date,
+                       *, program_id: int | None = None) -> CPFiscalYear:
     code = _text(code, "Código de año fiscal", 50, required=True).upper()
     name = _text(name, "Nombre de año fiscal", 150, required=True)
     start_date = _date(start_date, "Fecha de inicio")
     end_date = _date(end_date, "Fecha de fin")
     if end_date < start_date:
         raise ValueError("La fecha de fin no puede ser anterior a la fecha de inicio.")
+    if program_id is not None:
+        program = _locked_program(db, program_id)
+        if not program.is_active:
+            raise ValueError("Seleccione un programa activo.")
+        overlap = db.scalar(select(CPFiscalYear.code).where(
+            CPFiscalYear.program_id == program_id, CPFiscalYear.start_date <= end_date,
+            CPFiscalYear.end_date >= start_date).limit(1))
+        if overlap is not None:
+            raise ValueError(f"Estas fechas coinciden con el período {overlap} del mismo programa.")
     if db.scalar(select(CPFiscalYear.fiscal_year_id).where(CPFiscalYear.code == code)) is not None:
         raise ValueError("Ya existe un año fiscal con ese código.")
-    fiscal_year = CPFiscalYear(code=code, name=name, start_date=start_date, end_date=end_date)
+    fiscal_year = CPFiscalYear(code=code, name=name, start_date=start_date, end_date=end_date,
+                               program_id=program_id)
     db.add(fiscal_year)
     db.flush()
     return fiscal_year

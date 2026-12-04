@@ -12,6 +12,7 @@ from app.models.community_operations import CPActivitySession, CPAttendance
 from app.models.user import User
 from app.services.community import _date, _text
 from app.services.community_fiscal import require_fiscal_writable
+from app.services.community_period_scope import require_period_program
 from app.services.community_operations import _activity_context, enrolled_participant_ids, parse_duration_minutes, writable_session
 from app.services.community_reports import age_at
 
@@ -130,7 +131,8 @@ def edit_session(db: Session, *, session_id: int, fiscal_year_id: int, program_i
     day = _date(session_date, "Fecha de actividad")
     minutes = parse_duration_minutes(duration_minutes)
     notes = _text(notes, "Observaciones", 500)
-    require_fiscal_writable(db, fiscal_year_id, day)
+    year = require_fiscal_writable(db, fiscal_year_id, day)
+    require_period_program(year, program_id)
     attendance = db.scalars(select(CPAttendance).where(CPAttendance.session_id == session_id)).all()
     if attendance and (program_id, fiscal_year_id) != (session.program_id, session.fiscal_year_id):
         raise ValueError("Una sesión con asistencias guardadas conserva su programa y año fiscal.")

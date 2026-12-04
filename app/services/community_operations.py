@@ -15,6 +15,7 @@ from app.models.community_fiscal import CPFiscalEnrollment, CPEnrollmentPeriod
 from app.models.community_operations import CPActivitySession, CPAttendance, CPGradeReport, CPGradeItem, GRADE_FIELDS
 from app.services.community import _date, _text, _validate_actor
 from app.services.community_fiscal import require_fiscal_writable, snapshot_for_participant
+from app.services.community_period_scope import require_period_program
 
 GRADE_OPTIONS = ("EE", "K", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12")
 GRADE_LABELS = ("Español", "Inglés", "Matemáticas", "Ciencias", "Estudios sociales", "Electiva 1", "Electiva 2", "Electiva 3", "Electiva 4")
@@ -94,7 +95,7 @@ def create_activity_session(db: Session, *, fiscal_year_id: int, program_id: int
     _validate_actor(actor_user_id)
     minutes = parse_duration_minutes(duration_minutes)
     session_date = _date(session_date, "Fecha de actividad")
-    require_fiscal_writable(db, fiscal_year_id, session_date)
+    require_period_program(require_fiscal_writable(db, fiscal_year_id, session_date), program_id)
     _activity_context(db, fiscal_year_id, program_id, activity_id)
     row = CPActivitySession(fiscal_year_id=fiscal_year_id, program_id=program_id,
                             activity_id=activity_id, session_date=session_date,
@@ -167,7 +168,7 @@ def create_grade_report(db: Session, *, fiscal_year_id: int, program_id: int,
                         notes: str | None = None) -> CPGradeReport:
     _validate_actor(actor_user_id)
     first, _ = grade_period(db, fiscal_year_id, report_year, report_month)
-    require_fiscal_writable(db, fiscal_year_id, first)
+    require_period_program(require_fiscal_writable(db, fiscal_year_id, first), program_id)
     _program(db, program_id)
     existing = db.scalar(select(CPGradeReport.report_id).where(
         CPGradeReport.fiscal_year_id == fiscal_year_id, CPGradeReport.program_id == program_id,

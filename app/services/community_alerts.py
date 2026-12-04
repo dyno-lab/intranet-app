@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy import and_, or_, select
 from sqlalchemy.exc import IntegrityError
 
-from app.models.community import CPParticipantProgram, CPProgram, _utcnow
+from app.models.community import CPProgram, _utcnow
 from app.models.community_alerts import (
     CPAnnouncement, CPAnnouncementProgram, CPAnnouncementRead, CPAnnouncementRole,
 )
@@ -18,50 +18,41 @@ ROLE_LABELS = {"admin": "Administrador", "supervisor": "Supervisor", "user": "Us
 
 def pending_groups(db, context):
     notices = participant_sync_notices(db, context)
-    if not notices:
-        return []
     programs = {p.program_id: p for p in context.visible_programs}
-    # SQL Server has a 2100-parameter limit: filter by the authorized programs,
-    # not by an unbounded list of participant identifiers.
-    memberships = db.execute(select(CPParticipantProgram.participant_id, CPParticipantProgram.program_id)
-        .where(CPParticipantProgram.program_id.in_(context.visible_program_ids)))
     groups = {}
-    for participant_id, program_id in memberships:
-        notice = notices.get(participant_id)
-        if notice is None:
-            continue
-        years = notice["links"] if notice["kind"] == "pending" else [None]
-        for year in years:
-            kind = "sync" if year else "unassigned"
-            fiscal_id = year["fiscal_year_id"] if year else None
-            key = (kind, program_id, fiscal_id)
-            if key not in groups:
-                params = {"kind": kind, "program_id": program_id}
-                if fiscal_id is not None:
-                    params["fiscal_year_id"] = fiscal_id
-                review = {"program_id": program_id}
-                if kind == "sync":
-                    review.update(fiscal_year_id=fiscal_id, sync_filter="pending")
-                    anchor = "assigned-participants"
-                else:
-                    review["available_filter"] = "never"
-                    anchor = "available-participants"
-                groups[key] = {
-                    "kind": kind, "program": programs[program_id],
-                    "fiscal_year_id": fiscal_id, "fiscal_label": year["label"] if year else None,
-                    "title": "Pendientes de sincronización" if year else "Expedientes sin año fiscal asociado",
-                    "description": "Hay cambios por actualizar en el año fiscal." if year else
-                                   "Revise si corresponde incorporar estos expedientes a un año fiscal.",
-                    "participant_ids": set(),
-                    "url": "/community/alerts/pending?" + urlencode(params),
-                    "review_url": "/community/fiscal-participants?" + urlencode(review) + "#" + anchor
-                                  if context.role in {"admin", "supervisor"} else None,
-                }
-            groups[key]["participant_ids"].add(participant_id)
+    for participant_id, notice in notices.items():
+        for action in notice['links']:
+            fiscal_id = action['fiscal_year_id']
+            kind = 'sync' if action['kind'] == 'pending' else 'unassigned'
+            for program_id in action['program_ids']:
+                key = (kind, program_id, fiscal_id)
+                if key not in groups:
+                    params = {'kind': kind, 'program_id': program_id}
+                    review = {'program_id': program_id}
+                    if fiscal_id is not None:
+                        params['fiscal_year_id'] = review['fiscal_year_id'] = fiscal_id
+                    if kind == 'sync':
+                        review['sync_filter'] = 'pending'
+                        anchor = 'assigned-participants'
+                    else:
+                        review['available_filter'] = 'review' if fiscal_id is not None else 'never'
+                        anchor = 'available-participants'
+                    groups[key] = {
+                        'kind': kind, 'program': programs[program_id],
+                        'fiscal_year_id': fiscal_id, 'fiscal_label': action['label'] if fiscal_id else None,
+                        'title': ('Pendientes de sincronización' if kind == 'sync' else
+                                  'Pendientes de incorporar al período' if fiscal_id else 'Expedientes sin año fiscal asociado'),
+                        'description': ('Hay cambios por actualizar en el año fiscal.' if kind == 'sync' else
+                                        'Revise si corresponde incorporar estos expedientes al período.'),
+                        'participant_ids': set(), 'url': '/community/alerts/pending?' + urlencode(params),
+                        'review_url': '/community/fiscal-participants?' + urlencode(review) + '#' + anchor
+                                      if context.role in {'admin', 'supervisor'} else None,
+                    }
+                groups[key]['participant_ids'].add(participant_id)
     result = list(groups.values())
     for group in result:
-        group["count"] = len(group["participant_ids"])
-    return sorted(result, key=lambda g: (g["kind"] != "sync", g["program"].code, -(g["fiscal_year_id"] or 0)))
+        group['count'] = len(group['participant_ids'])
+    return sorted(result, key=lambda g: (g['kind'] != 'sync', g['program'].code, -(g['fiscal_year_id'] or 0)))
 
 
 def visible_announcements(context, *, today=None):

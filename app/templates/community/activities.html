@@ -40,9 +40,9 @@
       </select>
     </div>
     <div class="col-md-5"><label class="form-label" for="activity-year">Año fiscal</label>
-      <select class="form-select" id="activity-year" name="fiscal_year_id">
+      <select class="form-select" data-period-choices id="activity-year" name="fiscal_year_id">
         <option value="0">Todos los años fiscales</option>
-        {% for fiscal in years %}<option value="{{ fiscal.fiscal_year_id }}" {{ 'selected' if year and fiscal.fiscal_year_id == year.fiscal_year_id }}>{{ fiscal.code }} · {{ fiscal.name }}{{ ' (cerrado)' if fiscal.status != 'active' }}{{ ' (inactivo)' if not fiscal.is_active }}</option>{% endfor %}
+        {% for fiscal in choices %}<option data-owner="{{ fiscal.program_id or '' }}" value="{{ fiscal.fiscal_year_id }}" {{ 'selected' if year and fiscal.fiscal_year_id == year.fiscal_year_id }}>{{ fiscal.code }} · {{ fiscal.name }}{{ ' (cerrado)' if fiscal.status != 'active' }}{{ ' (inactivo)' if not fiscal.is_active }}</option>{% endfor %}
       </select>
     </div>
     <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Cargar</button></div>
@@ -153,5 +153,6 @@
 {% else %}<div class="alert alert-info">Seleccione un programa para gestionar sus actividades.</div>{% endif %}
 {% endblock %}
 {% block scripts %}
+<script src="/static/js/community-period-select.js"></script>
 <script src="/static/js/community-activities.js"></script>
 {% endblock %}
