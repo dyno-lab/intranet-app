@@ -7,7 +7,8 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse, Response
-from fastapi.templating import Jinja2Templates
+from app.helpers.community_templates import templates
+from app.helpers.community_dates import community_date
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -37,7 +38,6 @@ from app.services.community_record import participant_record
 from app.services.community_years import fiscal_year_management
 
 router = APIRouter(prefix="/community", tags=["community"])
-templates = Jinja2Templates(directory="app/templates")
 PERSONAL_FIELDS = (
     "nombre", "inicial", "apellido_paterno", "apellido_materno", "genero",
     "fecha_nacimiento", "primera_vez", "escolaridad_participante",
@@ -215,7 +215,7 @@ def add_program_period(request: Request, program_id: int = Form(...), code: str 
             raise ValueError("Seleccione un calendario o indique las fechas de inicio y fin.")
         program = next(item for item in context.visible_programs if item.program_id == program_id)
         code = code.strip() or f"{program.code}-{start_date:%Y%m%d}-{end_date:%Y%m%d}"
-        name = name.strip() or f"{program.code} · {start_date:%d/%m/%Y} al {end_date:%d/%m/%Y}"
+        name = name.strip() or f"{program.code} · {community_date(start_date)} al {community_date(end_date)}"
         fiscal = create_fiscal_year(db, code, name, start_date, end_date, program_id=program_id)
         if copy_from is not None:
             copy_fiscal_configuration(db, copy_from, fiscal.fiscal_year_id)

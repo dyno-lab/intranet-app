@@ -35,7 +35,7 @@ class CommunityIntakeTests(unittest.TestCase):
             self.assertEqual(response.status_code, 303, response.text)
             detail = self.client.get(response.headers['location'])
             self.assertEqual(detail.status_code, 200)
-            for value in ('12/03/2024', origin, 'María Soto', 'Hermana', '(787)-555-0199'):
+            for value in ('03/12/2024', origin, 'María Soto', 'Hermana', '(787)-555-0199'):
                 self.assertIn(value, detail.text)
             with Session(self.engine) as db:
                 person = db.get(CPParticipant, index)
@@ -87,7 +87,7 @@ class CommunityIntakeTests(unittest.TestCase):
             self.assertIsNone(person.emergencia_telefono)
             self.assertEqual(person.expediente_num, 'CP-2026-0001')
         detail = self.client.get('/community/participants/1')
-        self.assertIn('25/11/2023', detail.text)
+        self.assertIn('11/25/2023', detail.text)
         self.assertIn('Contacto de emergencia', detail.text)
         self.assertIn('No informado', detail.text)
         for key in ('fecha_solicitud', 'procedencia_solicitud'):
@@ -155,7 +155,7 @@ class CommunityIntakeTests(unittest.TestCase):
             historical = dict(current)
             historical['fecha_solicitud'] = '2023-01-01'
             changes = snapshot_changes(CPFiscalParticipant(snapshot_json=json.dumps(historical)), current, [], {})
-            self.assertIn({'label': 'Fecha de solicitud', 'before': '01/01/2023', 'after': '12/03/2024'}, changes)
+            self.assertIn({'label': 'Fecha de solicitud', 'before': '01/01/2023', 'after': '03/12/2024'}, changes)
 
     def test_legacy_snapshot_does_not_report_empty_intake_as_a_change(self):
         keys = ('fecha_solicitud', 'procedencia_solicitud', 'emergencia_nombre',

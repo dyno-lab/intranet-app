@@ -40,7 +40,7 @@ class CommunityFiscalYearManagementTests(unittest.TestCase):
         page = self.client.get('/community/fiscal-years')
         self.assertEqual(page.status_code, 200)
         for text in ('Editar', 'Cerrar año fiscal', 'Cerrar períodos', 'Copiar año fiscal', 'Participantes',
-                     'Febrero 2024', '20/12/2024'):
+                     'Febrero 2024', '12/20/2024'):
             self.assertIn(text, page.text)
         self.assertIn('value="2024-02-29"', page.text)
         self.assertIn('value="2024-12-20"', page.text)

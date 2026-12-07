@@ -37,7 +37,7 @@
           <ul class="community-duplicate-list">
             {% for match in duplicate_matches %}<li>
               <strong>{{ match.expediente_num }}</strong><br>
-              {{ match.nombre }} {{ match.apellido_paterno }} {{ match.apellido_materno or '' }} · {{ match.fecha_nacimiento.strftime('%d/%m/%Y') }}<br>
+              {{ match.nombre }} {{ match.apellido_paterno }} {{ match.apellido_materno or '' }} · {{ match.fecha_nacimiento|community_date }}<br>
               <a href="/community/participants/lookup?q={{ match.expediente_num|urlencode }}">Usar expediente existente</a>
             </li>{% endfor %}
           </ul>

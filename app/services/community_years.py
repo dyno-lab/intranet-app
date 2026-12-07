@@ -5,6 +5,7 @@ from datetime import date
 from sqlalchemy import func, select, union
 
 from app.models.community import CPFiscalYear
+from app.helpers.community_dates import community_date
 from app.models.community_fiscal import CPFiscalEnrollment, CPFiscalParticipant, CPFiscalState
 from app.models.community_operations import CPActivitySession, CPGradeReport
 from app.models.user import User
@@ -35,7 +36,7 @@ def closing_months(year, today=None):
         if last <= today:
             label = f'{MONTHS[zero_month]} {year_num}'
             if last.day != monthrange(year_num, month)[1]:
-                label += f' · fin del año fiscal: {last:%d/%m/%Y}'
+                label += f' · fin del año fiscal: {community_date(last)}'
             options.append({'value': last.isoformat(), 'label': label})
     return options
 

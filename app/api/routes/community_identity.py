@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from fastapi.templating import Jinja2Templates
+from app.helpers.community_templates import templates
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -33,7 +33,6 @@ def require_identity_enabled():
 
 
 router = APIRouter(tags=["community-identity"], dependencies=[Depends(require_identity_enabled)])
-templates = Jinja2Templates(directory="app/templates")
 
 
 def _community_source(db: Session, participant_id: int, context: CommunityContext):

@@ -9,7 +9,8 @@ from urllib.parse import urlencode, parse_qsl
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import RedirectResponse, Response
-from fastapi.templating import Jinja2Templates
+from app.helpers.community_templates import templates
+from app.helpers.community_dates import community_date
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -32,7 +33,6 @@ from app.services.community_operations import (
 )
 
 router = APIRouter(prefix="/community", tags=["community-operations"])
-templates = Jinja2Templates(directory="app/templates")
 
 
 def _render(request: Request, name: str, cp: CommunityContext, **values):
@@ -170,7 +170,7 @@ def export_community_sessions(request: Request, db: Session = Depends(get_db),
     query = attendance_service.filtered_sessions(cp, filters)
     rows = [["Control", "Fecha", "Año fiscal", "Programa", "Actividad", "Descripción", "Participaciones", "Creado por", "Minutos"]]
     for session, program, activity, year, creator, count in db.execute(attendance_service.session_rows(query)):
-        rows.append([session.control_number, session.session_date, year.code, program.code, activity.code,
+        rows.append([session.control_number, community_date(session.session_date), year.code, program.code, activity.code,
                      activity.description, count, creator, session.duration_minutes])
     return _attendance_csv(rows, "sesiones_comunidad.csv")
 
@@ -193,7 +193,7 @@ def export_community_attendance(request: Request, db: Session = Depends(get_db),
              "Inicial", "Apellido paterno", "Apellido materno", "Género", "Asistió"]]
     for session, program, activity, year, raw in db.execute(query):
         snapshot = json.loads(raw)
-        rows.append([session.control_number, session.session_date, year, program, activity,
+        rows.append([session.control_number, community_date(session.session_date), year, program, activity,
                      *[snapshot.get(key, "") for key in ("expediente_num", "nombre", "inicial", "apellido_paterno", "apellido_materno", "genero")], "Sí"])
     return _attendance_csv(rows, "asistencias_comunidad.csv")
 

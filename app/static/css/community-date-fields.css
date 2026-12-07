@@ -1,0 +1,41 @@
+.cp-date-field {
+  position: relative;
+  display: block;
+  min-width: 0;
+}
+.cp-date-field > input:not([readonly]):not(:disabled) {
+  padding-inline-end: 2.25rem;
+}
+.cp-date-field__picker:not([hidden]) {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-end: 1px;
+  width: 2rem;
+  display: grid;
+  place-items: center;
+  color: var(--cp-green, #126443);
+}
+.cp-date-field__picker:focus-within {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+  border-radius: .375rem;
+}
+.cp-date-field__picker > input[type="date"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.cp-date-field__picker input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+  margin: 0;
+  cursor: pointer;
+}

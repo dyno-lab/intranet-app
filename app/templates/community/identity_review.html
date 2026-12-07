@@ -1,6 +1,7 @@
 {% extends base_template %}
 {% from "shared/_identity_comparison.html" import identity_data %}
 {% set source_module = 'faro' if source_label == 'Faro' else 'community' %}
+{% set is_community = source_module == 'community' %}
 {% set other_module = 'community' if source_module == 'faro' else 'faro' %}
 {% set source_short = 'Faro' if source_module == 'faro' else 'Comunidad' %}
 {% set other_short = 'Comunidad' if source_module == 'faro' else 'Faro' %}
@@ -34,10 +35,10 @@
     <p class="identity-dialog__intro">Expediente vinculado con {{ other_label }}: <strong>{{ linked.expediente_num }}</strong>.</p>
     <div class="identity-dialog__comparison">
       <section class="identity-dialog__record" data-module="{{ source_module }}" aria-label="Expediente de {{ source_short }}">
-        <h3>{{ source_short }} · Expediente actual</h3><div class="identity-dialog__number">{{ source.expediente_num }}</div>{{ identity_data(source) }}
+        <h3>{{ source_short }} · Expediente actual</h3><div class="identity-dialog__number">{{ source.expediente_num }}</div>{{ identity_data(source, is_community) }}
       </section>
       <section class="identity-dialog__record" data-module="{{ other_module }}" aria-label="Expediente vinculado de {{ other_short }}">
-        <h3>{{ other_short }} · Expediente vinculado</h3><div class="identity-dialog__number">{{ linked.expediente_num }}</div>{{ identity_data(linked) }}
+        <h3>{{ other_short }} · Expediente vinculado</h3><div class="identity-dialog__number">{{ linked.expediente_num }}</div>{{ identity_data(linked, is_community) }}
       </section>
     </div>
     <p class="identity-dialog__rule"><i class="bi bi-link-45deg" aria-hidden="true"></i>Vínculo confirmado entre módulos</p>
@@ -54,12 +55,12 @@
       <section class="identity-dialog__record" data-module="{{ source_module }}" aria-label="Expediente de {{ source_short }}">
         <h3>{{ source_short }} · Expediente actual</h3>
         <div class="identity-dialog__number">{{ source.expediente_num }}</div>
-        {{ identity_data(source) }}
+        {{ identity_data(source, is_community) }}
       </section>
       <section class="identity-dialog__record" data-module="{{ other_module }}" aria-label="Expediente existente {{ candidate.expediente_num }}">
         <h3>{{ other_short }} · Expediente existente</h3>
         <div class="identity-dialog__number">{{ candidate.expediente_num }}</div>
-        {{ identity_data(candidate) }}
+        {{ identity_data(candidate, is_community) }}
       </section>
     </div>
     <p class="identity-dialog__rule"><i class="bi {{ 'bi-check2' if exact else 'bi-search' }}" aria-hidden="true"></i>{{ 'Coinciden los tres datos de búsqueda' if exact else 'Posible coincidencia · requiere confirmación' }}</p>
@@ -88,11 +89,11 @@
     {% for review in reviews %}
     <form method="post" action="{{ post_url }}/reopen" class="identity-review__decision">
       <input type="hidden" name="token" value="{{ csrf_token }}"><input type="hidden" name="review_id" value="{{ review.id }}"><input type="hidden" name="revision" value="{{ review.revision }}">
-      <div class="identity-review__decision-heading"><strong>{{ 'Pendiente de nueva revisión' if review.needs_review else 'Misma persona' if review.is_same_person else 'Personas distintas' }}</strong><span>Decisión {{ review.id }} · {{ review.reviewed_at.strftime('%d/%m/%Y %H:%M') }} UTC</span></div>
+      <div class="identity-review__decision-heading"><strong>{{ 'Pendiente de nueva revisión' if review.needs_review else 'Misma persona' if review.is_same_person else 'Personas distintas' }}</strong><span>Decisión {{ review.id }} · {{ review.reviewed_at|community_datetime if is_community else review.reviewed_at.strftime('%d/%m/%Y %H:%M') }} UTC</span></div>
       {% if not review.needs_review %}<label class="form-label" for="reason-{{ review.id }}">Motivo de la corrección</label><textarea class="form-control mb-2" id="reason-{{ review.id }}" name="reason" maxlength="500" required></textarea><button type="submit" class="identity-dialog__button identity-review__reopen">Reabrir decisión{{ ' y retirar vínculo' if review.is_same_person }}</button>{% endif %}
     </form>
     {% endfor %}
-    {% if events %}<details class="identity-review__audit"><summary>Historial de decisiones ({{ events|length }})</summary><div class="table-responsive"><table class="table"><thead><tr><th>Fecha UTC</th><th>Decisión</th><th>Usuario</th><th>Módulo</th><th>Resultado</th><th>Motivo</th></tr></thead><tbody>{% for event, username in events %}<tr><td>{{ event.reviewed_at.strftime('%d/%m/%Y %H:%M') }}</td><td>{{ event.review_id }}</td><td>{{ username }}</td><td>{{ 'Faro' if event.reviewed_from == 'faro' else 'Comunidad' }}</td><td>{{ 'Reabierta' if event.decision is none else 'Misma persona' if event.decision else 'Personas distintas' }}</td><td>{{ event.reason or '—' }}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}
+    {% if events %}<details class="identity-review__audit"><summary>Historial de decisiones ({{ events|length }})</summary><div class="table-responsive"><table class="table"><thead><tr><th>Fecha UTC</th><th>Decisión</th><th>Usuario</th><th>Módulo</th><th>Resultado</th><th>Motivo</th></tr></thead><tbody>{% for event, username in events %}<tr><td>{{ event.reviewed_at|community_datetime if is_community else event.reviewed_at.strftime('%d/%m/%Y %H:%M') }}</td><td>{{ event.review_id }}</td><td>{{ username }}</td><td>{{ 'Faro' if event.reviewed_from == 'faro' else 'Comunidad' }}</td><td>{{ 'Reabierta' if event.decision is none else 'Misma persona' if event.decision else 'Personas distintas' }}</td><td>{{ event.reason or '—' }}</td></tr>{% endfor %}</tbody></table></div></details>{% endif %}
   </section>
   {% endif %}
   <div><a class="identity-dialog__button" href="{{ back_url }}"><i class="bi bi-arrow-left" aria-hidden="true"></i>Volver al expediente</a></div>

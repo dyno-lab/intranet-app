@@ -5,7 +5,7 @@ from urllib.parse import parse_qsl, urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from fastapi.templating import Jinja2Templates
+from app.helpers.community_templates import templates
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -22,7 +22,6 @@ from app.services.community_period_scope import visible_fiscal_years
 from app.services.community_years import edit_fiscal_year
 
 router = APIRouter(prefix="/community", tags=["community-fiscal"])
-templates = Jinja2Templates(directory="app/templates")
 
 
 def _supervisor(context: CommunityContext = Depends(require_community_context)) -> CommunityContext:

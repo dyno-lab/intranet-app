@@ -20,7 +20,7 @@
   <article class="cp-alert-card">
     <div class="cp-alert-card__top"><span class="cp-alert-icon"><i class="bi bi-megaphone" aria-hidden="true"></i></span><span class="cp-alert-pill {{ 'cp-alert-pill--quiet' if not item.unread }}">{{ 'Sin leer' if item.unread else 'Leído' }}</span></div>
     <h2>{{ item.announcement.title }}</h2><p class="cp-alert-excerpt">{{ item.announcement.message }}</p>
-    <div class="cp-alert-card__bottom"><span class="small text-muted">Desde {{ item.announcement.starts_on.strftime('%d/%m/%Y') }}{% if item.announcement.ends_on %}<br>Hasta {{ item.announcement.ends_on.strftime('%d/%m/%Y') }}{% endif %}</span><a class="btn btn-outline-primary" href="{{ item.url }}">Ver aviso</a></div>
+    <div class="cp-alert-card__bottom"><span class="small text-muted">Desde {{ item.announcement.starts_on|community_date }}{% if item.announcement.ends_on %}<br>Hasta {{ item.announcement.ends_on|community_date }}{% endif %}</span><a class="btn btn-outline-primary" href="{{ item.url }}">Ver aviso</a></div>
   </article>
   {% endif %}
 {% else %}<p class="cp-alert-empty"><i class="bi bi-check2-circle" aria-hidden="true"></i>{{ 'No hay pendientes para esta selección.' if view == 'pending' else 'No hay avisos vigentes para esta selección.' }}</p>{% endfor %}

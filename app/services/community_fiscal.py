@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.models.community import CPFiscalYear, CPParticipant, CPParticipantProgram, CPProgram, _utcnow
 from app.models.community_fiscal import CPFiscalEnrollment, CPFiscalParticipant, CPFiscalState, CPEnrollmentPeriod
 from app.services.community import INTAKE_FIELDS, _date, _text, _validate_actor
+from app.helpers.community_dates import community_date
 from app.services.community_period_scope import require_period_program
 
 
@@ -45,7 +46,7 @@ def require_fiscal_writable(db: Session, fy_id: int, event_date: date | None = N
         if not year.start_date <= event_date <= year.end_date:
             raise ValueError("La fecha debe estar dentro del inicio y fin del año fiscal.")
         if state and state.locked_through and event_date <= state.locked_through:
-            raise ValueError(f"Los períodos están cerrados hasta {state.locked_through:%d/%m/%Y}.")
+            raise ValueError(f"Los períodos están cerrados hasta {community_date(state.locked_through)}.")
     return year
 
 
@@ -176,8 +177,7 @@ def snapshot_changes(row, current, program_rows, program_labels):
         if saved.get(key) != current.get(key):
             before, after = saved.get(key), current.get(key)
             if key in ("fecha_nacimiento", "fecha_solicitud"):
-                before = date.fromisoformat(before).strftime('%d/%m/%Y') if before else None
-                after = date.fromisoformat(after).strftime('%d/%m/%Y') if after else None
+                before, after = community_date(before), community_date(after)
             changes.append({"label": label, "before": display(before), "after": display(after)})
     previous_profile, current_profile = saved.get('profile_fields', {}), current.get('profile_fields', {})
     for key in sorted(previous_profile.keys() | current_profile.keys()):

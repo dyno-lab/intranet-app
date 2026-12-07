@@ -12,6 +12,7 @@ from app.models.community_alerts import (
     CPAnnouncement, CPAnnouncementProgram, CPAnnouncementRead, CPAnnouncementRole,
 )
 from app.services.community_participants import participant_sync_notices
+from app.helpers.community_dates import community_date
 
 ROLE_LABELS = {"admin": "Administrador", "supervisor": "Supervisor", "user": "Usuario", "viewer": "Consulta"}
 
@@ -110,11 +111,15 @@ def dialog_feed(db, context):
         })
     for row in feed['notices']:
         notice = row['announcement']
+        validity = f"Vigente desde {community_date(notice.starts_on)}"
+        if notice.ends_on:
+            validity += f" · Hasta {community_date(notice.ends_on)}"
         items.append({'id': f'notice:{notice.announcement_id}', 'type': 'announcement',
                       'announcement_id': notice.announcement_id, 'unread': row['unread'],
                       'title': notice.title, 'message': notice.message,
                       'published_on': notice.starts_on.isoformat(),
                       'ends_on': notice.ends_on.isoformat() if notice.ends_on else None,
+                      'validity_label': validity,
                       'url': row['url']})
     return {'items': items, 'attention_count': feed['attention_count']}
 

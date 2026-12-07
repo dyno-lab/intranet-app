@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from fastapi.templating import Jinja2Templates
+from app.helpers.community_templates import templates
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
@@ -19,7 +19,6 @@ from app.models.user import User
 from app.models.user_platform_permission import UserPlatformPermission
 
 router = APIRouter(prefix="/platform/settings", tags=["community-settings"])
-templates = Jinja2Templates(directory="app/templates")
 
 
 def _check_enabled():

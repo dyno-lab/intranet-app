@@ -13,6 +13,7 @@ from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from app.helpers.reports import AGE_BUCKETS, get_age_bucket
+from app.helpers.community_dates import community_date
 from app.models.community import CPFiscalYear, CPProgram
 from app.models.community_activity import CPActivity, CPADMServiceType, CPADMServiceActivity
 from app.models.community_fiscal import CPFiscalParticipant
@@ -147,7 +148,7 @@ def build_report(db: Session, *, report_type: str, fiscal_year_id: int | None,
             for session, attendance, _, activity in records:
                 snapshot = period_snapshots[session.fiscal_year_id, session.program_id, attendance.participant_id]
                 people.append(snapshot)
-                details.append([session.session_date.isoformat(), programs[session.program_id].code,
+                details.append([community_date(session.session_date), programs[session.program_id].code,
                                 activity.code, snapshot.get("expediente_num", ""), _name(snapshot)])
             result["rows"] = _demographics(people, end_date)
             result["sections"].append({"title": "Detalle de participaciones",
@@ -193,7 +194,7 @@ def build_report(db: Session, *, report_type: str, fiscal_year_id: int | None,
         unclassified = [s for s in all_sessions if (s.fiscal_year_id, s.program_id, s.activity_id) not in mapping]
         if unclassified:
             result["sections"].append({"title": "Sesiones sin clasificación ADM (fuera del total ADM)", "headers": ["Fecha", "Programa", "Actividad", "Participaciones"], "rows": [
-                [s.session_date.isoformat(), programs[s.program_id].code, db.get(CPActivity, s.activity_id).code,
+                [community_date(s.session_date), programs[s.program_id].code, db.get(CPActivity, s.activity_id).code,
                  sum(record.session_id == s.session_id for record, _, _, _ in records)] for s in unclassified]})
     elif report_type == "notas":
         from app.services.community_operations import grade_letter
@@ -226,7 +227,7 @@ def excel_bytes(report: dict) -> bytes:
     for index, section in enumerate(sections, 1):
         sheet = workbook.create_sheet(f"{index}. {section['title']}"[:31])
         sheet.append(["Comunidad y Prevención", report["period_label"]])
-        sheet.append([report["program_label"], f"{report['start_date']} — {report['end_date']}"])
+        sheet.append([report["program_label"], f"{community_date(report['start_date'])} — {community_date(report['end_date'])}"])
         sheet.append(["Participantes no duplicados", report["unique_count"], "Participaciones", report["attendance_count"]])
         sheet.append(section["headers"])
         for row in section["rows"]:
@@ -262,7 +263,7 @@ def pdf_bytes(report: dict) -> bytes:
     heading = ParagraphStyle("CP section", parent=styles["Heading3"], keepWithNext=False)
     header = ParagraphStyle("CP column", parent=small, fontName="Helvetica-Bold")
     story = [Paragraph("Comunidad y Prevención", styles["Title"]), Paragraph(escape(report["title"]), styles["Heading2"]),
-             Paragraph(escape(f"{report['period_label']} · {report['program_label']} · {report['start_date']} a {report['end_date']}"), styles["Normal"]),
+             Paragraph(escape(f"{report['period_label']} · {report['program_label']} · {community_date(report['start_date'])} a {community_date(report['end_date'])}"), styles["Normal"]),
              Paragraph(f"Participantes no duplicados: {report['unique_count']} · Participaciones: {report['attendance_count']}", styles["Normal"]), Spacer(1, 12)]
     if report["demographic_note"]:
         story.extend([Paragraph(escape(report["demographic_note"]), small), Spacer(1, 8)])

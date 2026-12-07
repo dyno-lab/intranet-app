@@ -2,7 +2,7 @@ from calendar import monthrange
 from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import Response
-from fastapi.templating import Jinja2Templates
+from app.helpers.community_templates import templates
 from sqlalchemy.orm import Session
 from app.api.deps import get_db
 from app.core.community_access import CommunityContext, require_community_context, require_programs, csrf_token
@@ -10,7 +10,6 @@ from app.services.community_period_scope import visible_fiscal_years
 from app.services.community_reports import REPORT_TYPES, build_report, excel_bytes, pdf_bytes
 
 router = APIRouter(prefix="/community/reports", tags=["community-reports"])
-templates = Jinja2Templates(directory="app/templates")
 
 
 @router.get("")

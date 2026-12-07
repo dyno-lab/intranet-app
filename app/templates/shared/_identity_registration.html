@@ -23,7 +23,7 @@
       <section class="identity-dialog__record" data-module="{{ prompt.source_module }}" aria-label="Datos que se están ingresando en {{ source_short }}">
         <h3>{{ source_short }} · Nuevo registro</h3>
         <div class="identity-dialog__number">{{ prompt.source.expediente_num }}{{ ' · Sin guardar' if prompt.source_module == 'faro' }}</div>
-        {{ identity_data(prompt.source) }}
+        {{ identity_data(prompt.source, prompt.source_module == 'community') }}
       </section>
       <div class="identity-dialog__candidates" role="group" aria-label="Expedientes existentes en {{ other_short }}">
         {% for candidate in prompt.candidates %}
@@ -33,7 +33,7 @@
             <span>{{ other_short }} · Expediente existente</span>
           </label></h3>
           <div class="identity-dialog__number">{{ candidate.expediente_num }}</div>
-          {{ identity_data(candidate) }}
+          {{ identity_data(candidate, prompt.source_module == 'community') }}
           {% if candidate.participant_id in prompt.linked_ids %}<p class="identity-dialog__conflict">Ya tiene un vínculo confirmado. Solicite revisión a un Supervisor o Administrador.</p>{% endif %}
         </section>
         {% endfor %}

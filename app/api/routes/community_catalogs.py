@@ -2,7 +2,7 @@ import re
 from urllib.parse import urlencode
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from fastapi.templating import Jinja2Templates
+from app.helpers.community_templates import templates
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -12,7 +12,6 @@ from app.models.community_catalog import CPCatalogType, CPCatalogOption, CPProfi
 from app.services.community_catalog import CATEGORY_FIELDS
 
 router = APIRouter(prefix="/community/catalogs", tags=["community-catalogs"])
-templates = Jinja2Templates(directory="app/templates")
 
 
 def redirect(message=None, error=None):

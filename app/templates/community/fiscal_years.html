@@ -15,7 +15,7 @@
 {% macro token_fields() %}<input type="hidden" name="token" value="{{ csrf_token }}"><input type="hidden" name="return_to" value="fiscal-years">{% endmacro %}
 {% macro fields(prefix, year=none, copying=false) %}
   <div class="col-md-3"><label class="form-label" for="{{ prefix }}-code">Código</label><input class="form-control" id="{{ prefix }}-code" name="code" maxlength="50" value="{{ year.code if year and not copying else '' }}" {% if year and not copying %}required{% else %}placeholder="Automático"{% endif %}></div>
-  <div class="col-md-5"><label class="form-label" for="{{ prefix }}-name">Nombre del período</label><input class="form-control" id="{{ prefix }}-name" name="name" maxlength="150" value="{{ year.name if year and not copying else '' }}" {% if year and not copying %}required{% else %}placeholder="Automático"{% endif %}></div>
+  <div class="col-md-5"><label class="form-label" for="{{ prefix }}-name">Nombre del período</label><input class="form-control" id="{{ prefix }}-name" name="name" maxlength="150" value="{{ year.display_name if year and not copying else '' }}" {% if year and not copying %}required{% else %}placeholder="Automático"{% endif %}></div>
   {% for key, label in [('start_date','Fecha de inicio'), ('end_date','Fecha de fin')] %}<div class="col-md-2"><label class="form-label" for="{{ prefix }}-{{ key }}">{{ label }}</label><input class="form-control" type="date" id="{{ prefix }}-{{ key }}" name="{{ key }}" value="{{ year|attr(key) if year and not copying else '' }}" {% if year and not copying %}required{% endif %} {% if year and not copying and year.fiscal_year_id in locked_date_ids %}readonly aria-describedby="{{ prefix }}-date-help"{% endif %}></div>{% endfor %}
   {% if year and not copying and year.fiscal_year_id in locked_date_ids %}<p class="form-text col-12 mb-0" id="{{ prefix }}-date-help">Las fechas de este período están fijas. Puede editar el código y el nombre.</p>{% endif %}
 {% endmacro %}
@@ -31,7 +31,7 @@
   <div class="col-md-7"><label class="form-label" for="{{ prefix }}-calendar">Calendario</label>
     <select class="form-select" id="{{ prefix }}-calendar" name="calendar_from" data-calendar>
       <option value="">Ingresar fechas nuevas</option>
-      {% for calendar in calendars %}<option value="{{ calendar.source_id }}" data-start="{{ calendar.start_date }}" data-end="{{ calendar.end_date }}">{{ calendar.start_date.strftime('%d/%m/%Y') }} al {{ calendar.end_date.strftime('%d/%m/%Y') }}</option>{% endfor %}
+      {% for calendar in calendars %}<option value="{{ calendar.source_id }}" data-start="{{ calendar.start_date }}" data-end="{{ calendar.end_date }}">{{ calendar.start_date|community_date }} al {{ calendar.end_date|community_date }}</option>{% endfor %}
     </select>
   </div>
 {% endmacro %}
@@ -47,12 +47,12 @@
 <thead class="table-light"><tr><th>Código / nombre</th><th>Fechas</th><th>Estado</th><th>Participantes</th><th>Cierre / períodos</th><th>Acciones</th></tr></thead><tbody>
 {% for year in years %}{% set id = year.fiscal_year_id %}{% set state = states.get(id) %}{% set open = year.is_active and year.status == 'active' %}
 <tr id="fiscal-year-{{ id }}">
-  <td><strong>{{ year.code }}</strong><div>{{ year.name }}</div><div class="small mt-1">{{ program_codes.get(year.program_id) if year.program_id else 'Compartido · registro anterior' }}</div></td>
-  <td><div class="text-nowrap">{{ year.start_date.strftime('%d/%m/%Y') }}</div><div class="text-nowrap">{{ year.end_date.strftime('%d/%m/%Y') }}</div></td>
+  <td><strong>{{ year.code }}</strong><div>{{ year.display_name }}</div><div class="small mt-1">{{ program_codes.get(year.program_id) if year.program_id else 'Compartido · registro anterior' }}</div></td>
+  <td><div class="text-nowrap">{{ year.start_date|community_date }}</div><div class="text-nowrap">{{ year.end_date|community_date }}</div></td>
   <td><span class="badge {{ 'bg-success' if open else 'bg-secondary' }}">{{ 'Abierto' if open else ('Cerrado' if year.status == 'closed' else 'Inactivo') }}</span><div class="small mt-2">Datos {{ 'congelados' if state and state.snapshots_frozen else 'sin congelar' }}</div></td>
   <td><a class="btn btn-sm btn-outline-primary" href="/community/fiscal-participants?fiscal_year_id={{ id }}&amp;sync_filter=all">Participantes</a><div class="small text-muted mt-1">{{ participant_counts.get(id, 0) }} asociado(s)</div></td>
-  <td><div class="fiscal-year-notes small"><strong>Períodos cerrados hasta:</strong><div>{{ state.locked_through.strftime('%d/%m/%Y') if state and state.locked_through else 'Sin bloqueo mensual' }}</div>{% if state and state.period_lock_note %}<div class="mt-1">{{ state.period_lock_note }}</div>{% endif %}
-    {% if state and state.closed_at %}<div class="mt-2"><strong>{{ 'Cierre' if year.status == 'closed' else 'Último cierre' }}:</strong> {{ state.closed_at.strftime('%d/%m/%Y %H:%M') }} UTC</div><div>{{ closing_users.get(state.closed_by_user_id, 'Usuario ID ' ~ state.closed_by_user_id) }}</div>{% if state.closure_note %}<div>{{ state.closure_note }}</div>{% endif %}{% endif %}
+  <td><div class="fiscal-year-notes small"><strong>Períodos cerrados hasta:</strong><div>{{ state.locked_through|community_date if state and state.locked_through else 'Sin bloqueo mensual' }}</div>{% if state and state.period_lock_note %}<div class="mt-1">{{ state.period_lock_note }}</div>{% endif %}
+    {% if state and state.closed_at %}<div class="mt-2"><strong>{{ 'Cierre' if year.status == 'closed' else 'Último cierre' }}:</strong> {{ state.closed_at|community_datetime }} UTC</div><div>{{ closing_users.get(state.closed_by_user_id, 'Usuario ID ' ~ state.closed_by_user_id) }}</div>{% if state.closure_note %}<div>{{ state.closure_note }}</div>{% endif %}{% endif %}
   </div></td>
   <td><div class="fiscal-year-actions">
     {% if open %}<button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse" data-bs-target="#edit-year-{{ id }}" aria-controls="edit-year-{{ id }}" aria-expanded="false">Editar</button>
@@ -93,6 +93,8 @@
       if (option.value) {
         start.value = option.dataset.start;
         end.value = option.dataset.end;
+        start.dispatchEvent(new Event('change', {bubbles: true}));
+        end.dispatchEvent(new Event('change', {bubbles: true}));
       }
     }
     calendar.addEventListener('change', showDates);

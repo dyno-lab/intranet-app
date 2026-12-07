@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
-from fastapi.templating import Jinja2Templates
+from app.helpers.community_templates import templates
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -23,7 +23,6 @@ from app.services.community_activity import (
 )
 
 router = APIRouter(prefix="/community", tags=["community-configuration"])
-templates = Jinja2Templates(directory="app/templates")
 
 
 def _render(request: Request, name: str, context: CommunityContext, **values):

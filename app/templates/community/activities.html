@@ -42,7 +42,7 @@
     <div class="col-md-5"><label class="form-label" for="activity-year">Año fiscal</label>
       <select class="form-select" data-period-choices id="activity-year" name="fiscal_year_id">
         <option value="0">Todos los años fiscales</option>
-        {% for fiscal in choices %}<option data-owner="{{ fiscal.program_id or '' }}" value="{{ fiscal.fiscal_year_id }}" {{ 'selected' if year and fiscal.fiscal_year_id == year.fiscal_year_id }}>{{ fiscal.code }} · {{ fiscal.name }}{{ ' (cerrado)' if fiscal.status != 'active' }}{{ ' (inactivo)' if not fiscal.is_active }}</option>{% endfor %}
+        {% for fiscal in choices %}<option data-owner="{{ fiscal.program_id or '' }}" value="{{ fiscal.fiscal_year_id }}" {{ 'selected' if year and fiscal.fiscal_year_id == year.fiscal_year_id }}>{{ fiscal.code }} · {{ fiscal.display_name }}{{ ' (cerrado)' if fiscal.status != 'active' }}{{ ' (inactivo)' if not fiscal.is_active }}</option>{% endfor %}
       </select>
     </div>
     <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Cargar</button></div>
@@ -58,7 +58,7 @@
     <div class="col-md-9"><label class="form-label" for="new-activity-description">Descripción</label><input class="form-control" id="new-activity-description" name="description" maxlength="255"></div>
     <fieldset class="col-12"><legend class="fs-6">Asociar a años fiscales</legend>
       {% for fiscal in open_years %}
-      <div class="form-check form-check-inline"><input class="form-check-input" id="new-year-{{ fiscal.fiscal_year_id }}" type="checkbox" name="fiscal_year_ids" value="{{ fiscal.fiscal_year_id }}" {{ 'checked' if year and fiscal.fiscal_year_id == year.fiscal_year_id }}><label class="form-check-label" for="new-year-{{ fiscal.fiscal_year_id }}">{{ fiscal.code }} · {{ fiscal.name }}</label></div>
+      <div class="form-check form-check-inline"><input class="form-check-input" id="new-year-{{ fiscal.fiscal_year_id }}" type="checkbox" name="fiscal_year_ids" value="{{ fiscal.fiscal_year_id }}" {{ 'checked' if year and fiscal.fiscal_year_id == year.fiscal_year_id }}><label class="form-check-label" for="new-year-{{ fiscal.fiscal_year_id }}">{{ fiscal.code }} · {{ fiscal.display_name }}</label></div>
       {% endfor %}
       <div class="form-text">Seleccione al menos un año. La meta inicial se aplicará a los años marcados y podrá editarse por separado.</div>
     </fieldset>
@@ -91,7 +91,7 @@
         <td>{{ activity.activity_id }}</td>
         <td class="{{ 'text-decoration-line-through text-muted' if not active }}"><strong>{{ activity.code }}</strong></td>
         <td class="{{ 'text-decoration-line-through text-muted' if not active }}">{{ activity.description or '—' }}</td>
-        <td>{% for link in row.links %}<div class="mb-1"><span class="badge {{ 'text-bg-success' if link.association.is_active and activity.is_active else 'text-bg-secondary' }}">{{ link.year.code }}</span><span class="small text-muted"> {{ link.year.name }}{{ ' · cerrado' if link.year.status != 'active' }}{{ ' · inactiva' if not link.association.is_active }}</span></div>{% else %}<span class="text-muted">Sin años asociados</span>{% endfor %}</td>
+        <td>{% for link in row.links %}<div class="mb-1"><span class="badge {{ 'text-bg-success' if link.association.is_active and activity.is_active else 'text-bg-secondary' }}">{{ link.year.code }}</span><span class="small text-muted"> {{ link.year.display_name }}{{ ' · cerrado' if link.year.status != 'active' }}{{ ' · inactiva' if not link.association.is_active }}</span></div>{% else %}<span class="text-muted">Sin años asociados</span>{% endfor %}</td>
         <td>{% for link in row.links if not year or link.year.fiscal_year_id == year.fiscal_year_id %}<div class="small mb-2">{% if not year %}<strong>{{ link.year.code }}:</strong> {% endif %}{{ format_goal(link.association) }}{% if not link.association.goal_is_active and link.association.goal_type != 'none' %} <span class="badge text-bg-secondary">Meta inactiva</span>{% endif %}</div>{% else %}<span class="small text-muted">Sin meta productiva</span>{% endfor %}</td>
         <td><span class="badge {{ 'text-bg-success' if active else 'text-bg-danger' }}">{{ 'Activo' if active else 'Inactivo' }}</span></td>
         <td><div class="d-flex flex-wrap gap-2">
@@ -118,7 +118,7 @@
         {% set fiscal = link.year %}{% set association = link.association %}
         <div class="border rounded p-3 mb-3">
           <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-            <div><strong>{{ fiscal.code }} · {{ fiscal.name }}</strong><div class="small text-muted">Período: {{ fiscal.start_date.strftime('%d/%m/%Y') }} – {{ fiscal.end_date.strftime('%d/%m/%Y') }}</div></div>
+            <div><strong>{{ fiscal.code }} · {{ fiscal.display_name }}</strong><div class="small text-muted">Período: {{ fiscal.start_date|community_date }} – {{ fiscal.end_date|community_date }}</div></div>
             <form method="post" action="/community/activities/{{ activity.activity_id }}/unassociate" data-confirm="¿Quitar esta actividad del año fiscal seleccionado? Los demás años conservarán su configuración.">
               {{ context_fields(fiscal.fiscal_year_id) }}
               <button class="btn btn-outline-danger btn-sm" type="submit" {{ 'disabled' if not link.editable or link.used }} title="{{ 'Conservado por historial o cierre del año' if not link.editable or link.used else 'Retirar del año fiscal' }}"><i class="bi bi-x-circle" aria-hidden="true"></i> Quitar del año</button>
@@ -139,7 +139,7 @@
         {% if activity.is_active and row.unassigned_years %}
         <form method="post" action="/community/activities/associate" class="row g-2 align-items-end mb-3">
           <input type="hidden" name="token" value="{{ csrf_token }}"><input type="hidden" name="program_id" value="{{ program_id }}"><input type="hidden" name="activity_id" value="{{ activity.activity_id }}">
-          <div class="col-md-7"><label class="form-label" for="add-year-{{ activity.activity_id }}">Añadir a otro año fiscal</label><select class="form-select" id="add-year-{{ activity.activity_id }}" name="fiscal_year_id" required><option value="">Seleccione un año abierto</option>{% for fiscal in row.unassigned_years %}<option value="{{ fiscal.fiscal_year_id }}">{{ fiscal.code }} · {{ fiscal.name }}</option>{% endfor %}</select></div>
+          <div class="col-md-7"><label class="form-label" for="add-year-{{ activity.activity_id }}">Añadir a otro año fiscal</label><select class="form-select" id="add-year-{{ activity.activity_id }}" name="fiscal_year_id" required><option value="">Seleccione un año abierto</option>{% for fiscal in row.unassigned_years %}<option value="{{ fiscal.fiscal_year_id }}">{{ fiscal.code }} · {{ fiscal.display_name }}</option>{% endfor %}</select></div>
           <div class="col-md-5"><button class="btn btn-outline-primary" type="submit"><i class="bi bi-plus-lg" aria-hidden="true"></i> Asociar año fiscal</button></div>
         </form>
         {% endif %}

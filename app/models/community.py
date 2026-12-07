@@ -7,6 +7,7 @@ from sqlalchemy import Boolean, CheckConstraint, Date, DateTime, ForeignKey, Ind
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
+from app.helpers.community_dates import community_date
 
 
 def _utcnow() -> datetime:
@@ -45,6 +46,15 @@ class CPFiscalYear(Base):
     status: Mapped[str] = mapped_column(String(20), default="active", server_default="active", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
+
+
+    @property
+    def display_name(self) -> str:
+        # Earlier program periods can contain the old date order in their generated name.
+        old_range = f" · {self.start_date:%d/%m/%Y} al {self.end_date:%d/%m/%Y}"
+        if self.program_id is not None and self.name.endswith(old_range):
+            return f"{self.name.removesuffix(old_range)} · {community_date(self.start_date)} al {community_date(self.end_date)}"
+        return self.name
 
 
 class CPUserAccess(Base):

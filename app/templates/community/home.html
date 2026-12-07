@@ -73,7 +73,7 @@
           <tr>
             <td><a href="/community/participants/{{ participant.participant_id }}"><strong>{{ participant.nombre }} {{ participant.apellido_paterno }} {{ participant.apellido_materno or '' }}</strong><span>{{ participant.expediente_num }}</span></a></td>
             <td><div class="cp-home-records__programs">{% for program in recent_programs.get(participant.participant_id, []) %}<span>{{ program.code }}</span>{% endfor %}</div></td>
-            <td>{% if participant.fecha_solicitud %}<time datetime="{{ participant.fecha_solicitud.isoformat() }}">{{ participant.fecha_solicitud.strftime('%d/%m/%Y') }}</time>{% else %}<span class="cp-home-muted">No informada</span>{% endif %}</td>
+            <td>{% if participant.fecha_solicitud %}<time datetime="{{ participant.fecha_solicitud.isoformat() }}">{{ participant.fecha_solicitud|community_date }}</time>{% else %}<span class="cp-home-muted">No informada</span>{% endif %}</td>
           </tr>
           {% else %}<tr><td colspan="3" class="cp-home-empty">No hay expedientes registrados en los programas seleccionados.</td></tr>{% endfor %}
         </tbody>

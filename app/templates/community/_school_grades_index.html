@@ -2,7 +2,7 @@
   <div><div class="grades-eyebrow">Módulo operativo</div><h1>Notas escolares</h1><p class="grades-subtitle">Informes y seguimiento académico por programa.</p></div>
   <form method="get" class="grades-context" id="grade-context">
     <div><label class="form-label" for="filter-program">Programa</label><select class="form-select" name="program_id" id="filter-program" required>{% for option in cp.visible_programs %}<option value="{{ option.program_id }}" {{ 'selected' if program.program_id == option.program_id }}>{{ option.code }}</option>{% endfor %}</select></div>
-    <div><label class="form-label" for="filter-fiscal">Año fiscal</label><select class="form-select" name="fiscal_year_id" id="filter-fiscal" {{ 'required' if years else 'disabled' }}>{% for fiscal in years %}<option value="{{ fiscal.fiscal_year_id }}" {{ 'selected' if selected_year == fiscal.fiscal_year_id }}>{{ fiscal.code }} · {{ fiscal.name }}{{ ' · Cerrado' if fiscal.status != 'active' or not fiscal.is_active }}{{ ' · En curso' if fiscal.is_active and fiscal.status == 'active' and fiscal.start_date <= today <= fiscal.end_date }}</option>{% else %}<option value="">Sin años fiscales</option>{% endfor %}</select></div>
+    <div><label class="form-label" for="filter-fiscal">Año fiscal</label><select class="form-select" name="fiscal_year_id" id="filter-fiscal" {{ 'required' if years else 'disabled' }}>{% for fiscal in years %}<option value="{{ fiscal.fiscal_year_id }}" {{ 'selected' if selected_year == fiscal.fiscal_year_id }}>{{ fiscal.code }} · {{ fiscal.display_name }}{{ ' · Cerrado' if fiscal.status != 'active' or not fiscal.is_active }}{{ ' · En curso' if fiscal.is_active and fiscal.status == 'active' and fiscal.start_date <= today <= fiscal.end_date }}</option>{% else %}<option value="">Sin años fiscales</option>{% endfor %}</select></div>
     <noscript><button class="btn btn-primary">Seleccionar</button></noscript>
   </form>
 </header>
@@ -35,7 +35,7 @@
 {% endif %}
 <section class="card"><div class="card-body">
   <div class="grades-report-heading">
-    <div><h2 class="h5 mb-1">Informes creados</h2><span class="small text-muted">{{ program.code }}{% if selected_fiscal %} · Año fiscal {{ selected_fiscal.name }}{% endif %}</span></div>
+    <div><h2 class="h5 mb-1">Informes creados</h2><span class="small text-muted">{{ program.code }}{% if selected_fiscal %} · Año fiscal {{ selected_fiscal.display_name }}{% endif %}</span></div>
     <form method="get" class="grade-filters">
       <input type="hidden" name="program_id" value="{{ program.program_id }}">
       {% if selected_year %}<input type="hidden" name="fiscal_year_id" value="{{ selected_year }}">{% endif %}

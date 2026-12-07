@@ -42,6 +42,16 @@ class CommunityCalendarAssignmentTests(unittest.TestCase):
         ranges = [(row.start_date, row.end_date) for row in page.context['calendars']]
         self.assertEqual(ranges, [(date(2024, 7, 1), date(2025, 6, 30))])
 
+    def test_existing_period_displays_month_first_without_rewriting_its_saved_name(self):
+        old_name = 'VOCA · 15/07/2024 al 30/06/2025'
+        self.create(program_id=self.voca_id, start_date='2024-07-15', end_date='2025-06-30', name=old_name)
+        page = self.client.get('/community/fiscal-years')
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('VOCA · 07/15/2024 al 06/30/2025', page.text)
+        self.assertIn('data-start="2024-07-15" data-end="2025-06-30"', page.text)
+        with Session(self.engine) as db:
+            self.assertEqual(db.scalar(select(CPFiscalYear.name)), old_name)
+
     def test_same_program_overlap_is_rejected_even_for_closed_periods(self):
         self.create(program_id=self.voca_id, start_date='2024-07-01', end_date='2024-12-31')
         with Session(self.engine) as db:

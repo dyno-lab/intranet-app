@@ -17,22 +17,23 @@
     const day = form.querySelector('[name="session_date"]');
     const message = form.querySelector('[data-context-message]');
     const submit = form.querySelector('[data-session-submit]');
+    const periods = Array.from(year.options).filter(option => option.value);
     let requestNumber = 0;
-    const reload = async () => {
+    const loadActivities = async (selectedActivity = '') => {
       const currentRequest = ++requestNumber;
-      const selectedActivity = activity.value;
       activity.replaceChildren(new Option('Seleccione una actividad', ''));
       activity.disabled = true;
       submit.disabled = true;
       const option = year.selectedOptions ? year.selectedOptions[0] : null;
       day.min = option?.dataset.min || '';
       day.max = option?.dataset.max || form.dataset.today;
-      if (!program.value || !year.value || year.value === '0' || program.value === '0') {
-        message.textContent = 'Seleccione un programa y un año fiscal para cargar sus actividades.';
+      if (!program.value) {
+        message.textContent = 'Seleccione un programa para ver sus años fiscales.';
         return;
       }
-      if (option?.dataset.closed === 'true') {
-        message.textContent = 'Este año fiscal está cerrado o no tiene fechas disponibles para registrar sesiones.';
+      if (!year.value) {
+        message.textContent = year.options.length > 1 ? 'Seleccione el año fiscal para cargar sus actividades.'
+          : 'Este programa no tiene años fiscales con fechas disponibles para registrar sesiones.';
         return;
       }
       message.textContent = 'Cargando actividades del programa y año fiscal…';
@@ -53,9 +54,18 @@
         if (currentRequest === requestNumber) message.textContent = 'No se pudieron cargar las actividades. Recargue la página e intente nuevamente.';
       }
     };
-    program.addEventListener('change', reload);
-    year.addEventListener('change', reload);
-    reload();
+    const showPeriods = (selectedYear = '', selectedActivity = '') => {
+      const available = periods.filter(option => program.value &&
+        (!option.dataset.owner || option.dataset.owner === program.value));
+      year.replaceChildren(new Option('Seleccione un año fiscal', ''), ...available);
+      year.value = available.some(option => option.value === selectedYear) ? selectedYear
+        : available.length === 1 ? available[0].value : '';
+      year.disabled = program.disabled || !available.length;
+      loadActivities(selectedActivity);
+    };
+    program.addEventListener('change', () => showPeriods());
+    year.addEventListener('change', () => loadActivities());
+    showPeriods(year.value, activity.value);
   });
 
   const roster = document.querySelector('[data-attendance-roster]');

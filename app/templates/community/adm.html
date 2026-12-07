@@ -6,7 +6,7 @@
 <section class="card mb-4"><div class="card-body">
   <form method="get" action="/community/adm" class="row g-3">
     <div class="col-md-5"><label class="form-label" for="adm-program">Programa</label><select class="form-select" id="adm-program" name="program_id" required><option value="">Seleccione un programa</option>{% for program in cp.visible_programs %}<option value="{{ program.program_id }}" {{ 'selected' if program.program_id == program_id }}>{{ program.code }} · {{ program.name }}</option>{% endfor %}</select></div>
-    <div class="col-md-5"><label class="form-label" for="adm-year">Año fiscal</label><select class="form-select" data-period-choices id="adm-year" name="fiscal_year_id" required><option value="">Seleccione un año fiscal</option>{% for fiscal in choices %}<option data-owner="{{ fiscal.program_id or '' }}" value="{{ fiscal.fiscal_year_id }}" {{ 'selected' if year and fiscal.fiscal_year_id == year.fiscal_year_id }}>{{ fiscal.code }} · {{ fiscal.name }}{{ ' (cerrado)' if fiscal.status != 'active' }}</option>{% endfor %}</select></div>
+    <div class="col-md-5"><label class="form-label" for="adm-year">Año fiscal</label><select class="form-select" data-period-choices id="adm-year" name="fiscal_year_id" required><option value="">Seleccione un año fiscal</option>{% for fiscal in choices %}<option data-owner="{{ fiscal.program_id or '' }}" value="{{ fiscal.fiscal_year_id }}" {{ 'selected' if year and fiscal.fiscal_year_id == year.fiscal_year_id }}>{{ fiscal.code }} · {{ fiscal.display_name }}{{ ' (cerrado)' if fiscal.status != 'active' }}</option>{% endfor %}</select></div>
     <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Consultar</button></div>
   </form>
 </div></section>

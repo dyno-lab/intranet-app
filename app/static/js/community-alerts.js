@@ -82,7 +82,7 @@
         });
         card.append(details, element('p', 'fn-note', item.note));
       } else if (item.type === 'announcement') {
-        card.append(element('p', 'fn-note', `Vigente desde ${item.published_on.split('-').reverse().join('/')}${item.ends_on ? ' · Hasta ' + item.ends_on.split('-').reverse().join('/') : ''}`));
+        card.append(element('p', 'fn-note', item.validity_label));
         const actions = element('div', 'fn-actions');
         [{label: 'Ver aviso', url: item.url}].forEach(action => {
           const link = element('a', 'fn-button fn-button--primary', action.label);
