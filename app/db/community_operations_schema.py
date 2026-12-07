@@ -25,6 +25,9 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'IX_cp_session_period_prog
 IF COL_LENGTH(N'dbo.cp_activity_sessions', N'duration_minutes') IS NULL
     ALTER TABLE dbo.cp_activity_sessions ADD duration_minutes INT NULL;
 
+IF COL_LENGTH(N'dbo.cp_activity_sessions', N'session_detail') IS NULL
+    ALTER TABLE dbo.cp_activity_sessions ADD session_detail NVARCHAR(1000) NULL;
+
 IF OBJECT_ID(N'dbo.cp_attendance', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.cp_attendance (

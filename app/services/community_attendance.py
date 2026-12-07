@@ -13,7 +13,7 @@ from app.models.user import User
 from app.services.community import _date, _text
 from app.services.community_fiscal import require_fiscal_writable
 from app.services.community_period_scope import require_period_program
-from app.services.community_operations import _activity_context, enrolled_participant_ids, parse_duration_minutes, writable_session
+from app.services.community_operations import _activity_context, _session_detail, enrolled_participant_ids, parse_duration_minutes, writable_session
 from app.services.community_reports import age_at
 
 MONTHS = tuple(enumerate(("Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre"), 1))
@@ -126,7 +126,7 @@ def session_roster(db, session):
 
 
 def edit_session(db: Session, *, session_id: int, fiscal_year_id: int, program_id: int, activity_id: int,
-                 session_date: date, duration_minutes=None, notes: str | None = None):
+                 session_date: date, duration_minutes=None, notes: str | None = None, session_detail: str | None = None):
     session = writable_session(db, session_id, target_fiscal_year_id=fiscal_year_id)
     day = _date(session_date, "Fecha de actividad")
     minutes = parse_duration_minutes(duration_minutes)
@@ -136,7 +136,9 @@ def edit_session(db: Session, *, session_id: int, fiscal_year_id: int, program_i
     attendance = db.scalars(select(CPAttendance).where(CPAttendance.session_id == session_id)).all()
     if attendance and (program_id, fiscal_year_id) != (session.program_id, session.fiscal_year_id):
         raise ValueError("Una sesión con asistencias guardadas conserva su programa y año fiscal.")
-    _activity_context(db, fiscal_year_id, program_id, activity_id)
+    activity = _activity_context(db, fiscal_year_id, program_id, activity_id)
+    previous_detail = session.session_detail if session.activity_id == activity_id else None
+    detail = _session_detail(activity, session_detail, previous_detail)
     present = {row.participant_id for row in attendance if row.is_present}
     eligible = set(enrolled_participant_ids(db, fiscal_year_id, program_id, day))
     if not present.issubset(eligible):
@@ -145,7 +147,7 @@ def edit_session(db: Session, *, session_id: int, fiscal_year_id: int, program_i
     table = CPActivitySession.__table__
     db.execute(table.update().where(table.c.session_id == session_id).values(
         fiscal_year_id=fiscal_year_id, program_id=program_id, activity_id=activity_id,
-        session_date=day, duration_minutes=minutes, notes=notes))
+        session_date=day, duration_minutes=minutes, notes=notes, session_detail=detail))
     db.expire(session)
     return session
 

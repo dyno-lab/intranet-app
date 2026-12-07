@@ -115,6 +115,44 @@ class CommunityJourneyTests(unittest.TestCase):
             self.assertEqual(snapshot_for_participant(db, pid, fiscal_id)["nombre"], "Ana")
         self.assertTrue(self.mssql_selects, "The journey must compile its real SELECT statements for SQL Server.")
 
+    def test_activity_setting_controls_detail_for_each_session(self):
+        self.csrf = self.login()
+        self.post("/community/fiscal-years/program-period", program_id=self.voca_id,
+                  start_date="2024-07-01", end_date="2025-06-30")
+        with Session(self.engine) as db:
+            year_id = db.scalar(select(CPFiscalYear.fiscal_year_id).where(CPFiscalYear.program_id == self.voca_id))
+        scope = {"program_id": self.voca_id, "fiscal_year_id": year_id}
+        self.post("/community/activities", **scope, fiscal_year_ids=[year_id], code="1.a.2",
+                  description="Visita al hogar", allows_session_detail="true")
+        self.post("/community/activities", **scope, fiscal_year_ids=[year_id], code="2.b.1", description="Taller")
+
+        options = self.client.get("/community/attendance/activities", params=scope)
+        self.assertEqual(options.status_code, 200)
+        visit, workshop = sorted(options.json()["activities"], key=lambda row: row["label"])
+        self.assertTrue(visit["allows_session_detail"])
+        self.assertFalse(workshop["allows_session_detail"])
+        purposes = ["Reforzar la unión familiar con recursos psicológicos.", "Dar seguimiento a los acuerdos."]
+        paths = []
+        for day, purpose in zip(("2024-07-12", "2024-07-18"), purposes):
+            response = self.post("/community/attendance", **scope, activity_id=visit["id"],
+                                 session_date=day, session_detail=purpose, notes="Nota general")
+            paths.append(response.headers["location"].split("?")[0])
+        self.post("/community/attendance", **scope, activity_id=visit["id"], session_date="2024-07-19")
+        self.post("/community/attendance", **scope, activity_id=workshop["id"], session_date="2024-07-20")
+
+        with Session(self.engine) as db:
+            sessions = db.scalars(select(CPActivitySession).order_by(CPActivitySession.session_date)).all()
+            self.assertEqual([row.session_detail for row in sessions], [*purposes, None, None])
+            self.assertEqual(sessions[0].notes, "Nota general")
+            self.assertEqual(db.get(CPActivity, visit["id"]).description, "Visita al hogar")
+        self.post(f"/community/activities/{visit['id']}/edit", **scope, code="1.a.2",
+                  description="Visita al hogar", active="true", allows_session_detail="false")
+        for index, path in enumerate(paths):
+            page = self.client.get(path)
+            self.assertEqual(page.status_code, 200)
+            self.assertIn(purposes[index], page.text)
+            self.assertNotIn(purposes[1 - index], page.text)
+
     def test_shared_calendar_independent_close_sync_alerts_and_reports(self):
         self.csrf = self.login()
         url = "/community/fiscal-years/program-period"

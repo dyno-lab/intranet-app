@@ -32,6 +32,7 @@ class CPActivitySession(Base):
     activity_id: Mapped[int] = mapped_column(Integer, nullable=False)
     session_date: Mapped[date] = mapped_column(Date, nullable=False)
     duration_minutes: Mapped[int | None] = mapped_column(Integer)
+    session_detail: Mapped[str | None] = mapped_column(Unicode(1000))
     notes: Mapped[str | None] = mapped_column(Unicode(500))
     created_by_user_id: Mapped[int] = mapped_column(ForeignKey("users.user_id"), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)

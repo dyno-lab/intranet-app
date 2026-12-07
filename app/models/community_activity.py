@@ -25,6 +25,7 @@ class CPActivity(Base):
     code: Mapped[str] = mapped_column(Unicode(50), nullable=False)
     code_key: Mapped[str] = mapped_column(Unicode(50), nullable=False)
     description: Mapped[str | None] = mapped_column(Unicode(255))
+    allows_session_detail: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0", nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow, nullable=False)
 

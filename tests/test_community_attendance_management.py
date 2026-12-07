@@ -98,6 +98,35 @@ class AttendanceManagementTests(unittest.TestCase):
                 self.session(duration_minutes=value)
         self.assertIsNone(self.db.scalar(select(CPActivitySession)))
 
+    def test_detail_is_optional_per_session_and_limited_to_sql_server_capacity(self):
+        with self.assertRaisesRegex(ValueError, "no permite"):
+            self.session(session_detail="Visita al hogar")
+        self.activity.allows_session_detail = True
+        detail = "🟢" * 499 + "\nA"
+        first = self.session(session_detail=detail.replace("\n", "\r\n"), notes="Observación")
+        second = self.session()
+        self.db.commit()
+        self.assertEqual(first.session_detail, detail)
+        self.assertEqual(first.notes, "Observación")
+        self.assertIsNone(second.session_detail)
+        for oversized in ("x" * 1001, "🟢" * 501):
+            with self.subTest(value=oversized[:1]), self.assertRaisesRegex(ValueError, "1000"):
+                self.edit(first, session_detail=oversized)
+        self.assertEqual(first.session_detail, detail)
+
+    def test_disabled_detail_is_preserved_until_session_is_reassigned(self):
+        self.activity.allows_session_detail = True
+        session = self.session(session_detail="Seguimiento de la visita")
+        self.activity.allows_session_detail = False
+        self.db.commit()
+        with self.assertRaisesRegex(ValueError, "no permite"):
+            self.edit(session, session_detail="Otro detalle")
+        self.edit(session, session_detail="")
+        self.assertEqual(session.session_detail, "Seguimiento de la visita")
+        self.edit(session, program_id=self.tanf_id, activity_id=self.other_activity_id)
+        self.db.commit()
+        self.assertIsNone(session.session_detail)
+
 
 class AttendanceRouteTests(unittest.TestCase):
     tearDown = fixtures.CommunityOperationTests.tearDown
@@ -134,6 +163,30 @@ class AttendanceRouteTests(unittest.TestCase):
     def role(self, value):
         self.db.get(CPUserAccess, self.actor_id).role = value
         self.db.commit()
+
+    def test_detail_flag_form_repopulation_and_explicit_clearing(self):
+        self.activity.allows_session_detail = True
+        self.db.commit()
+        selection = dict(program_id=self.voca_id, fiscal_year_id=self.fy_id)
+        options = self.client.get("/community/attendance/activities", params=selection)
+        self.assertIs(options.json()["activities"][0]["allows_session_detail"], True)
+        form = dict(**selection, token=self.token, activity_id=self.activity_id, session_date="2025-01-15")
+        detail = "Visita al hogar para fortalecer la unión familiar."
+        invalid = self.client.post("/community/attendance", data={**form, "duration_minutes": "3", "session_detail": detail})
+        self.assertEqual(invalid.context["create_form"]["session_detail"], detail)
+        created = self.client.post("/community/attendance", data={**form, "session_detail": detail})
+        self.assertEqual(created.status_code, 303)
+        page = self.client.get(created.headers["location"])
+        self.assertEqual(page.context["edit_form"]["session_detail"], detail)
+        edit = f"/community/attendance/{page.context['session'].session_id}/edit"
+        self.assertEqual(self.client.post(edit, data=form).status_code, 303)
+        page = self.client.get(created.headers["location"])
+        self.assertEqual(page.context["edit_form"]["session_detail"], detail)
+        rejected = self.client.post(edit, data={**form, "duration_minutes": "3", "session_detail": "Detalle corregido"})
+        self.assertEqual(rejected.context["edit_form"]["session_detail"], "Detalle corregido")
+        self.assertEqual(self.client.post(edit, data={**form, "session_detail": ""}).status_code, 303)
+        page = self.client.get(created.headers["location"])
+        self.assertIsNone(page.context["edit_form"]["session_detail"])
 
     def test_create_loads_only_program_activities_and_filters_roster(self):
         params = dict(program_id=self.voca_id, fiscal_year_id=self.fy_id)

@@ -109,7 +109,8 @@ def _activity(db: Session, activity_id: int, program_id: int) -> CPActivity:
 
 def create_activity(db: Session, *, program_id: int, code: str, description: str | None,
                     fiscal_year_ids: Iterable[int], goal_type: str = "none", goal_value: str | int | None = None,
-                    period_goal_value: str | int | None = None, goal_is_active: bool = True) -> CPActivity:
+                    period_goal_value: str | int | None = None, goal_is_active: bool = True,
+                    allows_session_detail: bool = False) -> CPActivity:
     goals = _goal_values(goal_type, goal_value, period_goal_value, goal_is_active)
     _program(db, program_id)
     years = sorted(set(fiscal_year_ids))
@@ -124,7 +125,8 @@ def create_activity(db: Session, *, program_id: int, code: str, description: str
     description = _text(description, "Descripción", 255, required=False)
     if db.scalar(select(CPActivity.activity_id).where(CPActivity.program_id == program_id, CPActivity.code_key == key)) is not None:
         raise ValueError("Ya existe una actividad con ese código en el programa. Asóciela al año fiscal.")
-    activity = CPActivity(program_id=program_id, code=code, code_key=key, description=description)
+    activity = CPActivity(program_id=program_id, code=code, code_key=key, description=description,
+                          allows_session_detail=allows_session_detail)
     db.add(activity)
     db.flush()
     db.add_all([CPFiscalActivity(activity_id=activity.activity_id, fiscal_year_id=year_id,
@@ -163,7 +165,8 @@ def _lock_activity_years(db: Session, activity_id: int, program_id: int) -> CPAc
 
 
 def update_activity(db: Session, *, activity_id: int, program_id: int,
-                    code: str, description: str | None, active: bool) -> CPActivity:
+                    code: str, description: str | None, active: bool,
+                    allows_session_detail: bool | None = None) -> CPActivity:
     _program(db, program_id)
     activity = _lock_activity_years(db, activity_id, program_id)
     code = _text(code, "Código de actividad", 50)
@@ -178,6 +181,8 @@ def update_activity(db: Session, *, activity_id: int, program_id: int,
         raise ValueError("Ya existe una actividad con ese código en el programa.")
     activity.code, activity.code_key, activity.description = code, key, description
     activity.is_active = bool(active)
+    if allows_session_detail is not None:
+        activity.allows_session_detail = allows_session_detail
     db.flush()
     return activity
 

@@ -17,6 +17,10 @@ BEGIN
     );
 END;
 
+IF COL_LENGTH(N'dbo.cp_activities', N'allows_session_detail') IS NULL
+    ALTER TABLE dbo.cp_activities ADD allows_session_detail BIT NOT NULL
+        CONSTRAINT DF_cp_activity_allows_session_detail DEFAULT (0) WITH VALUES;
+
 IF OBJECT_ID(N'dbo.cp_fiscal_activities', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.cp_fiscal_activities (

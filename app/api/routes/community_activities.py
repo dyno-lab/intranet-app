@@ -121,6 +121,7 @@ async def add_activity(request: Request, db: Session = Depends(get_db),
         return _redirect("activities", program_id, fiscal_year_id, error="Incluya el año fiscal seleccionado entre los años de la actividad.")
     return _save(db, lambda: create_activity(db, program_id=program_id, code=str(form.get("code", "")),
                                              description=str(form.get("description", "")), fiscal_year_ids=year_ids,
+                                             allows_session_detail=form.get("allows_session_detail") in ("on", "true", "1"),
                                              goal_type=str(form.get("goal_type", "none")),
                                              goal_value=str(form.get("goal_value", "")),
                                              period_goal_value=str(form.get("period_goal_value", "")),
@@ -155,12 +156,14 @@ def change_activity_state(request: Request, activity_id: int, token: str = Form(
 @router.post("/activities/{activity_id}/edit")
 def edit_activity(request: Request, activity_id: int, token: str = Form(...), program_id: int = Form(...),
                   fiscal_year_id: int = Form(0), code: str = Form(...), description: str = Form(""),
-                  active: bool = Form(False), db: Session = Depends(get_db),
+                  active: bool = Form(False), allows_session_detail: bool | None = Form(None),
+                  db: Session = Depends(get_db),
                   context: CommunityContext = Depends(require_community_admin)):
     validate_csrf(request, token)
     require_programs(context, [program_id])
     return _save(db, lambda: update_activity(db, activity_id=activity_id, program_id=program_id,
-                                           code=code, description=description, active=active),
+                                           code=code, description=description, active=active,
+                                           allows_session_detail=allows_session_detail),
                  page="activities", program_id=program_id, fiscal_year_id=fiscal_year_id,
                  message="Datos generales de la actividad actualizados.")
 

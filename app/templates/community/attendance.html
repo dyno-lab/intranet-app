@@ -9,6 +9,13 @@
 </select>{% if fixed_context %}<input type="hidden" name="fiscal_year_id" value="{{ form.fiscal_year_id }}">{% endif %}</div>
 <div class="col-lg-2 col-md-6 attendance-create-form__field"><label class="form-label" for="{{ prefix }}-date">Fecha *</label><input {{ 'readonly' if cp.role == 'viewer' }} class="form-control" id="{{ prefix }}-date" type="date" name="session_date" value="{{ form.get('session_date') or '' }}" max="{{ today }}" required><div class="form-text">Dentro del año fiscal y sus períodos abiertos. No se permiten fechas futuras.</div></div>
 <div class="col-lg-4 col-md-6 attendance-create-form__field"><label class="form-label" for="{{ prefix }}-activity">Código de actividad *</label><select class="form-select" id="{{ prefix }}-activity" name="activity_id" required><option value="">Seleccione una actividad</option>{% for activity in activities %}<option value="{{ activity.activity_id }}" {{ 'selected' if form.get('activity_id') == activity.activity_id }}>{{ activity.code }} · {{ activity.description or '' }}</option>{% endfor %}</select></div>
+{% set selected_activity = activities|selectattr('activity_id', 'equalto', form.get('activity_id'))|first %}
+{% set allows_detail = selected_activity and selected_activity.allows_session_detail %}
+<div class="col-12" data-session-detail-field {{ 'hidden' if not allows_detail }}>
+  <label class="form-label" for="{{ prefix }}-detail">Detalle de la actividad <span class="text-muted">(opcional)</span></label>
+  <textarea class="form-control" id="{{ prefix }}-detail" name="session_detail" rows="3" maxlength="1000" aria-describedby="{{ prefix }}-detail-help" {{ 'disabled' if not allows_detail }} {{ 'readonly' if cp.role == 'viewer' }}>{{ form.get('session_detail') or '' }}</textarea>
+  <div class="form-text" id="{{ prefix }}-detail-help">Ej. Visita al hogar para reforzar la unión familiar con el apoyo de recursos psicológicos.</div>
+</div>
 <div class="col-lg-2 col-md-4 attendance-create-form__field"><label class="form-label" for="{{ prefix }}-minutes">Minutos</label><input {{ 'readonly' if cp.role == 'viewer' }} class="form-control" id="{{ prefix }}-minutes" type="number" name="duration_minutes" step="5" min="5" max="2147483647" value="{{ form.get('duration_minutes') if form.get('duration_minutes') is not none else '' }}" data-minutes-input="{{ prefix }}-equivalent"></div>
 <div class="col-lg-2 col-md-4 attendance-create-form__field"><label class="form-label" for="{{ prefix }}-equivalent">Equivale a</label><input class="form-control bg-light" id="{{ prefix }}-equivalent" readonly tabindex="-1" placeholder="0 minutos"></div>
 <div class="col-lg-8 col-md-12 attendance-create-form__field"><label class="form-label" for="{{ prefix }}-notes">Observaciones</label><input {{ 'readonly' if cp.role == 'viewer' }} class="form-control" id="{{ prefix }}-notes" name="notes" maxlength="500" value="{{ form.get('notes') or '' }}"></div>
@@ -88,6 +95,10 @@
       {% for icon, label, value in [('calendar-event', 'Fecha', session.session_date|community_date), ('diagram-3', 'Año fiscal', fiscal_year.code ~ ' · ' ~ fiscal_year.display_name), ('journal-text', 'Actividad', activity.code ~ ' · ' ~ (activity.description or '')), ('people', 'Programa', program.code ~ ' · ' ~ program.name), ('clock-history', 'Duración', (session.duration_minutes|string ~ ' min') if session.duration_minutes is not none else '—')] %}
       <div class="attendance-session-item"><span class="attendance-session-item__icon"><i class="bi bi-{{ icon }}" aria-hidden="true"></i></span><span class="attendance-session-item__label">{{ label }}</span><div class="attendance-session-item__value">{{ value }}</div></div>{% endfor %}
     </div>
+    {% if session.session_detail %}<div class="mb-3">
+      <h2 class="h6 mb-1">Detalle de la actividad</h2>
+      <p class="attendance-session-item__value mb-0" style="white-space: pre-wrap" data-saved-detail-activity="{{ session.activity_id }}">{{ session.session_detail }}</p>
+    </div>{% endif %}
     {% if session.notes %}<p class="text-muted">{{ session.notes }}</p>{% endif %}
     <div class="attendance-detail-actions"><div class="attendance-detail-actions__main">
       <div class="attendance-detail-actions__group attendance-detail-actions__group--primary">
@@ -139,4 +150,4 @@
 </div>
 {% endif %}
 {% endblock %}
-{% block scripts %}<script src="/static/js/community-period-select.js"></script><script src="/static/js/community-attendance.js?v=program-period"></script>{% endblock %}
+{% block scripts %}<script src="/static/js/community-period-select.js"></script><script src="/static/js/community-attendance.js?v=session-detail"></script>{% endblock %}

@@ -295,12 +295,37 @@ class CommunityActivityRouteTests(ActivityDatabaseFixture, unittest.TestCase):
         })
         self.assertEqual(response.status_code, 303, response.text)
         with Session(self.engine) as db:
+            self.assertFalse(db.scalar(select(CPActivity).where(CPActivity.code == "VOCA-01")).allows_session_detail)
             self.activity(db, program_id=self.tanf.program_id, code="TANF-PRIVATE")
             db.commit()
             self.assertEqual(db.scalar(select(func.count()).select_from(CPFiscalActivity)), 3)
         page = self.page()
         self.assertIn("VOCA-01", page.text)
         self.assertNotIn("TANF-PRIVATE", page.text)
+
+    def test_optional_attendance_detail_round_trip_in_catalog(self):
+        form = dict(token=self.token(), program_id=self.voca.program_id,
+                    fiscal_year_id=self.year.fiscal_year_id, code="1.a.2", description="Visita al hogar")
+        added = self.client.post("/community/activities", data={
+            **form, "fiscal_year_ids": self.year.fiscal_year_id, "allows_session_detail": "true",
+        })
+        self.assertEqual(added.status_code, 303)
+        self.assertNotIn("error=", added.headers["location"])
+        with Session(self.engine) as db:
+            activity = db.scalar(select(CPActivity).where(CPActivity.code == "1.a.2"))
+            self.assertTrue(activity.allows_session_detail)
+            activity_id = activity.activity_id
+        self.assertIn("Permitir detalle en Asistencias", self.page().text)
+        path = f"/community/activities/{activity_id}/edit"
+        for posted, expected in (({}, True), ({"allows_session_detail": "false"}, False),
+                                 ({"allows_session_detail": ["false", "true"]}, True)):
+            with self.subTest(posted=posted):
+                edit = self.client.post(path, data={**form, "active": "true", **posted})
+                self.assertEqual(edit.status_code, 303)
+                self.assertNotIn("error=", edit.headers["location"])
+                with Session(self.engine) as db:
+                    self.assertEqual(db.get(CPActivity, activity_id).allows_session_detail, expected)
+                self.assertEqual("Permite detalle en Asistencias" in self.page().text, expected)
 
     def test_adm_creation_assignment_and_deactivation_route(self):
         token = self.token()

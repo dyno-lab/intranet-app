@@ -49,13 +49,31 @@ def _program(db: Session, program_id: int) -> CPProgram:
     return program
 
 
-def _activity_context(db: Session, fiscal_year_id: int, program_id: int, activity_id: int) -> None:
+def _activity_context(db: Session, fiscal_year_id: int, program_id: int, activity_id: int) -> CPActivity:
     _program(db, program_id)
-    activity = db.get(CPActivity, activity_id)
+    activity = db.get(CPActivity, activity_id, populate_existing=True)
     fiscal_activity = db.get(CPFiscalActivity, (activity_id, fiscal_year_id))
     if (activity is None or not activity.is_active or activity.program_id != program_id
             or fiscal_activity is None or not fiscal_activity.is_active or fiscal_activity.program_id != program_id):
         raise ValueError("Seleccione una actividad activa del programa y año fiscal.")
+    return activity
+
+
+def _session_detail(activity: CPActivity, value: str | None, previous: str | None = None) -> str | None:
+    if value is None:
+        return previous
+    # A textarea sends CRLF. Store one newline, as counted by the browser's maxlength.
+    if isinstance(value, str):
+        value = value.replace("\r\n", "\n").replace("\r", "\n")
+    detail = _text(value, "Detalle de la actividad", 1000)
+    if not activity.allows_session_detail:
+        if detail and detail != previous:
+            raise ValueError("La actividad seleccionada no permite un detalle de asistencia.")
+        return previous
+    # SQL Server NVARCHAR(1000) and HTML maxlength both count UTF-16 code units.
+    if detail and len(detail.encode("utf-16-le")) > 2000:
+        raise ValueError("Detalle de la actividad permite hasta 1000 caracteres.")
+    return detail
 
 
 def enrolled_participant_ids(db: Session, fiscal_year_id: int, program_id: int,
@@ -91,16 +109,16 @@ def parse_duration_minutes(value) -> int | None:
 
 def create_activity_session(db: Session, *, fiscal_year_id: int, program_id: int, activity_id: int,
                             session_date: date, actor_user_id: int, notes: str | None = None,
-                            duration_minutes: int | str | None = None) -> CPActivitySession:
+                            duration_minutes: int | str | None = None, session_detail: str | None = None) -> CPActivitySession:
     _validate_actor(actor_user_id)
     minutes = parse_duration_minutes(duration_minutes)
     session_date = _date(session_date, "Fecha de actividad")
     require_period_program(require_fiscal_writable(db, fiscal_year_id, session_date), program_id)
-    _activity_context(db, fiscal_year_id, program_id, activity_id)
+    activity = _activity_context(db, fiscal_year_id, program_id, activity_id)
     row = CPActivitySession(fiscal_year_id=fiscal_year_id, program_id=program_id,
                             activity_id=activity_id, session_date=session_date,
                             notes=_text(notes, "Observaciones", 500), created_by_user_id=actor_user_id,
-                            duration_minutes=minutes)
+                            duration_minutes=minutes, session_detail=_session_detail(activity, session_detail))
     db.add(row)
     db.flush()
     return row

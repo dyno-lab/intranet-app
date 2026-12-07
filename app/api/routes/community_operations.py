@@ -146,7 +146,8 @@ def attendance_index(request: Request, db: Session = Depends(get_db),
 def attendance_activity_options(fiscal_year_id: int, program_id: int, db: Session = Depends(get_db),
                                 cp: CommunityContext = Depends(require_community_context)):
     _filters(db, cp, fiscal_year_id, program_id)
-    return {"activities": [{"id": row.activity_id, "label": f"{row.code} · {row.description or ''}"}
+    return {"activities": [{"id": row.activity_id, "label": f"{row.code} · {row.description or ''}",
+                            "allows_session_detail": row.allows_session_detail}
                            for row in attendance_service.available_activities(db, fiscal_year_id, program_id)]}
 
 
@@ -202,11 +203,12 @@ def export_community_attendance(request: Request, db: Session = Depends(get_db),
 def add_activity_session(request: Request, fiscal_year_id: int = Form(...), program_id: int = Form(...),
                          activity_id: int = Form(...), session_date: date = Form(...),
                          token: str = Form(...), notes: str | None = Form(None), duration_minutes: str = Form(""),
+                         session_detail: str | None = Form(None),
                          db: Session = Depends(get_db), cp: CommunityContext = Depends(require_community_writer)):
     validate_csrf(request, token)
     require_programs(cp, [program_id])
     form = dict(fiscal_year_id=fiscal_year_id, program_id=program_id, activity_id=activity_id,
-                session_date=session_date, notes=notes, duration_minutes=duration_minutes)
+                session_date=session_date, notes=notes, duration_minutes=duration_minutes, session_detail=session_detail)
     try:
         row = create_activity_session(db, actor_user_id=cp.user.user_id, **form)
         db.commit()
@@ -227,6 +229,8 @@ def _attendance_detail_response(request, db, cp, session_id, *, edit_form=None, 
         "activity_id": session.activity_id, "session_date": session.session_date,
         "duration_minutes": session.duration_minutes, "notes": session.notes,
     }
+    if form.get("session_detail") is None and form["activity_id"] == session.activity_id:
+        form["session_detail"] = session.session_detail
     activities = attendance_service.available_activities(db, form["fiscal_year_id"], form["program_id"])
     return_query = _attendance_return(request, session)
     return _render(request, "attendance", cp, session=session, participants=participants, attendance=attendance,
@@ -263,16 +267,22 @@ async def save_attendance(session_id: int, request: Request, db: Session = Depen
     return _redirect(path, message="Asistencia guardada.")
 
 
+async def _submitted_session_detail(request: Request, session_detail: str = Form("")) -> str | None:
+    # FastAPI otherwise treats an explicitly cleared textarea like a missing form field.
+    return session_detail if "session_detail" in await request.form() else None
+
+
 @router.post("/attendance/{session_id}/edit")
 def edit_attendance_session(session_id: int, request: Request, token: str = Form(...),
                             fiscal_year_id: int = Form(...), program_id: int = Form(...), activity_id: int = Form(...),
                             session_date: date = Form(...), duration_minutes: str = Form(""), notes: str = Form(""),
+                            session_detail: str | None = Depends(_submitted_session_detail),
                             db: Session = Depends(get_db), cp: CommunityContext = Depends(require_community_writer)):
     validate_csrf(request, token)
     _row(db, CPActivitySession, session_id, cp)
     require_programs(cp, [program_id])
     form = dict(fiscal_year_id=fiscal_year_id, program_id=program_id, activity_id=activity_id,
-                session_date=session_date, duration_minutes=duration_minutes, notes=notes)
+                session_date=session_date, duration_minutes=duration_minutes, notes=notes, session_detail=session_detail)
     try:
         attendance_service.edit_session(db, session_id=session_id, **form)
         db.commit()

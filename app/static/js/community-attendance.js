@@ -14,14 +14,25 @@
     const program = form.querySelector('[name="program_id"]');
     const year = form.querySelector('[name="fiscal_year_id"]');
     const activity = form.querySelector('[name="activity_id"]');
+    const detailField = form.querySelector('[data-session-detail-field]');
+    const detail = detailField.querySelector('textarea');
+    const savedDetail = document.querySelector('[data-saved-detail-activity]');
     const day = form.querySelector('[name="session_date"]');
     const message = form.querySelector('[data-context-message]');
     const submit = form.querySelector('[data-session-submit]');
     const periods = Array.from(year.options).filter(option => option.value);
     let requestNumber = 0;
-    const loadActivities = async (selectedActivity = '') => {
+    const updateDetail = (draft) => {
+      const enabled = activity.selectedOptions[0]?.dataset.allowsSessionDetail === 'true';
+      detailField.hidden = !enabled;
+      detail.disabled = !enabled;
+      const original = savedDetail?.dataset.savedDetailActivity === activity.value ? savedDetail.textContent : '';
+      detail.value = enabled ? (draft ?? original) : '';
+    };
+    const loadActivities = async (selectedActivity = '', draft) => {
       const currentRequest = ++requestNumber;
       activity.replaceChildren(new Option('Seleccione una actividad', ''));
+      updateDetail();
       activity.disabled = true;
       submit.disabled = true;
       const option = year.selectedOptions ? year.selectedOptions[0] : null;
@@ -43,8 +54,13 @@
         if (!response.ok) throw new Error('No se pudieron cargar las actividades.');
         const data = await response.json();
         if (currentRequest !== requestNumber) return;
-        data.activities.forEach((row) => activity.add(new Option(row.label, row.id)));
+        data.activities.forEach((row) => {
+          const option = new Option(row.label, row.id);
+          option.dataset.allowsSessionDetail = String(row.allows_session_detail);
+          activity.add(option);
+        });
         if ([...activity.options].some((item) => item.value === selectedActivity)) activity.value = selectedActivity;
+        updateDetail(draft);
         activity.disabled = !data.activities.length;
         submit.disabled = !data.activities.length;
         message.textContent = data.activities.length
@@ -54,18 +70,19 @@
         if (currentRequest === requestNumber) message.textContent = 'No se pudieron cargar las actividades. Recargue la página e intente nuevamente.';
       }
     };
-    const showPeriods = (selectedYear = '', selectedActivity = '') => {
+    const showPeriods = (selectedYear = '', selectedActivity = '', draft) => {
       const available = periods.filter(option => program.value &&
         (!option.dataset.owner || option.dataset.owner === program.value));
       year.replaceChildren(new Option('Seleccione un año fiscal', ''), ...available);
       year.value = available.some(option => option.value === selectedYear) ? selectedYear
         : available.length === 1 ? available[0].value : '';
       year.disabled = program.disabled || !available.length;
-      loadActivities(selectedActivity);
+      loadActivities(selectedActivity, draft);
     };
     program.addEventListener('change', () => showPeriods());
     year.addEventListener('change', () => loadActivities());
-    showPeriods(year.value, activity.value);
+    activity.addEventListener('change', () => updateDetail());
+    showPeriods(year.value, activity.value, detail.value);
   });
 
   const roster = document.querySelector('[data-attendance-roster]');
