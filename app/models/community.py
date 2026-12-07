@@ -51,7 +51,7 @@ class CPFiscalYear(Base):
     @property
     def display_name(self) -> str:
         # Earlier program periods can contain the old date order in their generated name.
-        old_range = f" · {self.start_date:%d/%m/%Y} al {self.end_date:%d/%m/%Y}"
+        old_range = f" · {self.start_date:%m/%d/%Y} al {self.end_date:%m/%d/%Y}"
         if self.program_id is not None and self.name.endswith(old_range):
             return f"{self.name.removesuffix(old_range)} · {community_date(self.start_date)} al {community_date(self.end_date)}"
         return self.name

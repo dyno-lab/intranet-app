@@ -301,7 +301,7 @@ class CommunityReportRouteTests(_ReportFixture):
         response = self.client.get("/community/reports", params=self.params(output="pdf", period_type="monthly", month=1, year=2024))
         self.assertEqual(response.status_code, 200)
         text = " ".join(page.extract_text() for page in PdfReader(BytesIO(response.content)).pages)
-        self.assertIn("01/15/2024", text)
+        self.assertIn("15/01/2024", text)
         self.assertIn("Participantes no duplicados: 0", text)
 
 

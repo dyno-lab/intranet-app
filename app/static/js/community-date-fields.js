@@ -1,17 +1,20 @@
 // Browsers localize the segments of native date fields to the device. Keep that
-// control for its picker, validation and ISO submission; type into a fixed MDY field.
+// control for its picker, validation and ISO submission; type into a fixed DMY field.
 (() => {
   function displayDate(iso) {
     if (!iso) return '';
     const [year, month, day] = iso.split('-');
-    return `${month}/${day}/${year}`;
+    return `${day}/${month}/${year}`;
   }
 
   function isoDate(value) {
     // Eight digits also work on mobile number pads that have no slash key.
-    const parts = value.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/) ||
-                  value.match(/^(\d{2})(\d{2})(\d{4})$/);
-    return parts ? `${parts[3]}-${parts[1].padStart(2, '0')}-${parts[2].padStart(2, '0')}` : '';
+    const normalized = value.trim().replace(/\s+/g, '/');
+    const parts = normalized.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/) ||
+                  normalized.match(/^(\d{2})(\d{2})(\d{4})$/);
+    if (!parts) return '';
+    const [, day, month, year] = parts;
+    return `${year}-${month.padStart(2, '0')}-${day.padStart(2, '0')}`;
   }
 
   for (const date of document.querySelectorAll('main input[type="date"]')) {
@@ -19,9 +22,9 @@
     editor.type = 'text';
     editor.className = date.className;
     editor.inputMode = 'numeric';
-    editor.placeholder = 'MM/DD/AAAA';
-    editor.title = 'Mes/día/año (MM/DD/AAAA)';
-    editor.id = date.id + '-mdy';
+    editor.placeholder = 'DD/MM/AAAA';
+    editor.title = 'Día/mes/año (DD/MM/AAAA)';
+    editor.id = date.id + '-dmy';
     const labels = [...date.labels];
     const fieldName = labels.map(label => label.textContent.trim()).join(' ');
     for (const label of labels) label.htmlFor = editor.id;
@@ -42,7 +45,7 @@
 
     function validate() {
       let message = '';
-      if (editor.value && !date.value) message = 'Escriba una fecha válida en formato MM/DD/AAAA.';
+      if (editor.value && !date.value) message = 'Escriba una fecha válida en formato DD/MM/AAAA.';
       else if (date.validity.rangeUnderflow) message = 'La fecha debe ser igual o posterior a ' + displayDate(date.min) + '.';
       else if (date.validity.rangeOverflow) message = 'La fecha debe ser igual o anterior a ' + displayDate(date.max) + '.';
       editor.setCustomValidity(message);

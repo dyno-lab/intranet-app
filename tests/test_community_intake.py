@@ -31,15 +31,15 @@ class CommunityIntakeTests(unittest.TestCase):
         token = self.login()
         for index, origin in enumerate(('Referido', 'Autoreferido', 'Identificado por personal'), 1):
             response = self.client.post('/community/participants', data=self.data(
-                token, nombre=f'Prueba {index}', procedencia_solicitud=origin))
+                token, nombre=f'Prueba {index}', fecha_solicitud='2016-12-07', procedencia_solicitud=origin))
             self.assertEqual(response.status_code, 303, response.text)
             detail = self.client.get(response.headers['location'])
             self.assertEqual(detail.status_code, 200)
-            for value in ('03/12/2024', origin, 'María Soto', 'Hermana', '(787)-555-0199'):
+            for value in ('<time datetime="2016-12-07">07/12/2016</time>', origin, 'María Soto', 'Hermana', '(787)-555-0199'):
                 self.assertIn(value, detail.text)
             with Session(self.engine) as db:
                 person = db.get(CPParticipant, index)
-                self.assertEqual(person.fecha_solicitud, date(2024, 3, 12))
+                self.assertEqual(person.fecha_solicitud, date(2016, 12, 7))
                 self.assertEqual(person.procedencia_solicitud, origin)
                 self.assertEqual(person.emergencia_nombre, 'María Soto')
                 self.assertEqual(person.emergencia_relacion, 'Hermana')
@@ -47,7 +47,7 @@ class CommunityIntakeTests(unittest.TestCase):
                 self.assertEqual(person.expediente_num, f'CP-2026-{index:04d}')
                 self.assertNotEqual(person.created_at.date(), person.fecha_solicitud)
             edit = self.client.get(f'/community/participants/{index}/edit')
-            self.assertIn('value="2024-03-12"', edit.text)
+            self.assertIn('value="2016-12-07"', edit.text)
             self.assertIn(f'value="{origin}" selected', edit.text)
 
     def test_required_and_invalid_fields_preserve_form_without_consuming_number(self):
@@ -87,7 +87,7 @@ class CommunityIntakeTests(unittest.TestCase):
             self.assertIsNone(person.emergencia_telefono)
             self.assertEqual(person.expediente_num, 'CP-2026-0001')
         detail = self.client.get('/community/participants/1')
-        self.assertIn('11/25/2023', detail.text)
+        self.assertIn('25/11/2023', detail.text)
         self.assertIn('Contacto de emergencia', detail.text)
         self.assertIn('No informado', detail.text)
         for key in ('fecha_solicitud', 'procedencia_solicitud'):
@@ -155,7 +155,7 @@ class CommunityIntakeTests(unittest.TestCase):
             historical = dict(current)
             historical['fecha_solicitud'] = '2023-01-01'
             changes = snapshot_changes(CPFiscalParticipant(snapshot_json=json.dumps(historical)), current, [], {})
-            self.assertIn({'label': 'Fecha de solicitud', 'before': '01/01/2023', 'after': '03/12/2024'}, changes)
+            self.assertIn({'label': 'Fecha de solicitud', 'before': '01/01/2023', 'after': '12/03/2024'}, changes)
 
     def test_legacy_snapshot_does_not_report_empty_intake_as_a_change(self):
         keys = ('fecha_solicitud', 'procedencia_solicitud', 'emergencia_nombre',

@@ -7,7 +7,7 @@ def community_date(value: date | str | None) -> str:
         return "—"
     if isinstance(value, str):
         value = date.fromisoformat(value)
-    return f"{value.month:02d}/{value.day:02d}/{value.year:04d}"
+    return f"{value.day:02d}/{value.month:02d}/{value.year:04d}"
 
 
 def community_datetime(value: datetime | str | None) -> str:

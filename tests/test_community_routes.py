@@ -138,8 +138,8 @@ class CommunityRouteTests(unittest.TestCase):
         response = self.client.post("/community/fiscal-years", data={"token": token, "code": "2026-27", "name": "Fiscal configurable", "start_date": "2026-10-01", "end_date": "2027-09-30"})
         self.assertEqual(response.status_code, 303)
         page = self.client.get("/community/fiscal-years")
-        self.assertIn("10/01/2026", page.text)
-        self.assertIn("09/30/2027", page.text)
+        self.assertIn("01/10/2026", page.text)
+        self.assertIn("30/09/2027", page.text)
 
     def test_create_one_expediente_with_two_program_numbers(self):
         token = self.login(self.user_id)
