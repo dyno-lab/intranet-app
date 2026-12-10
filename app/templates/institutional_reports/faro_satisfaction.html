@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Satisfacción de servicios | Faro de Esperanza</title>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
+  <link rel="stylesheet" href="{{ request.url_for('static', path='css/ui-modern.css') }}">
+  <link rel="stylesheet" href="{{ request.url_for('static', path='css/faro-satisfaction.css') }}?v=1">
+  <script defer src="{{ request.url_for('static', path='js/faro-satisfaction.js') }}?v=1"></script>
+</head>
+<body class="institutional-report-body">
+  <div class="institutional-report institutional-report--faro survey">
+    <header class="institutional-report__header">
+      <div class="institutional-report__shell institutional-report__header-content">
+        <div>
+          <span class="institutional-report__eyebrow">Faro de Esperanza</span>
+          <h1 class="institutional-report__title">Satisfacción de servicios</h1>
+          <p class="institutional-report__subtitle">Resultados de la encuesta a participantes por fecha del servicio.</p>
+        </div>
+        <nav class="institutional-report__header-actions" aria-label="Navegación de reportes">
+          <a class="institutional-report-button institutional-report-button--secondary" href="/reporteinstitucionales"><i class="bi bi-grid" aria-hidden="true"></i>Otros reportes</a>
+          <a class="institutional-report-button institutional-report-button--quiet" href="/home"><i class="bi bi-house-door" aria-hidden="true"></i>Volver a Home</a>
+        </nav>
+      </div>
+    </header>
+    <main class="institutional-report__main">
+      <div class="institutional-report__shell survey-content">
+        <div class="survey-source">
+          <strong><i class="bi bi-file-earmark-spreadsheet" aria-hidden="true"></i> Fuente Excel</strong>
+          <span>Última carga <time id="sv-imported" datetime="{{ snapshot.imported_at }}">{{ snapshot.imported_at }}</time></span>
+          <span>Último envío <time id="sv-submitted" datetime="{{ snapshot.latest_submission }}">{{ snapshot.latest_submission }}</time></span>
+        </div>
+        {% if can_import %}
+        <details class="survey-import"{% if import_error %} open{% endif %}>
+          <summary>Actualizar datos desde Excel</summary>
+          <form method="post" enctype="multipart/form-data" action="/reporteinstitucionales/faro/satisfaccion/importar">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+            <label>Exportación completa de la encuesta (.xlsx)
+              <input required type="file" name="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet">
+            </label>
+            <button type="submit" class="institutional-report-button institutional-report-button--primary">Actualizar reporte</button>
+          </form>
+          <p>La carga reemplaza los resultados anteriores con las encuestas incluidas en el archivo.</p>
+        </details>
+        {% endif %}
+        {% if import_error %}<p class="survey-notice survey-notice--error" role="alert">{{ import_error }}</p>{% endif %}
+        {% if import_success %}<p class="survey-notice" role="status">Se actualizaron los resultados de la encuesta.</p>{% endif %}
+        <noscript>Activa JavaScript para ver las gráficas y usar los filtros del reporte.</noscript>
+        <section class="institutional-report__filters" aria-labelledby="sv-filter-heading">
+          <div class="institutional-report__section-heading">
+            <div><span class="institutional-report__section-kicker">Consulta</span><h2 id="sv-filter-heading">Filtros del reporte</h2></div>
+            <p><i class="bi bi-calendar3" aria-hidden="true"></i> Fecha del servicio</p>
+          </div>
+          <form id="sv-filters">
+            <div class="survey-fields">
+              {% for key, label in [('year','Año'), ('month','Mes'), ('site','Residencial'), ('area','Área de servicio'), ('age','Grupo de edad')] %}
+              <div class="institutional-report-filter">
+                <label for="sv-{{ key }}">{{ label }}</label><select id="sv-{{ key }}" name="{{ key }}"></select>
+              </div>
+              {% endfor %}
+            </div>
+            <div class="survey-actions">
+              <span id="sv-active" role="status"></span>
+              <div>
+                <button type="reset" class="institutional-report-button institutional-report-button--secondary">Restablecer</button>
+                <button type="submit" class="institutional-report-button institutional-report-button--primary"><i class="bi bi-funnel" aria-hidden="true"></i>Aplicar filtros</button>
+              </div>
+            </div>
+          </form>
+        </section>
+        <section class="survey-kpis" aria-label="Indicadores de satisfacción">
+          {% for key, icon, label, caption in [
+            ('total', 'clipboard-data', 'Encuestas recibidas', 'Para la selección actual'),
+            ('pct', 'emoji-smile', 'Satisfacción general', ''),
+            ('low', 'chat-left-text', 'Poco o nada satisfecho', 'En la pregunta de experiencia general')] %}
+          <article class="institutional-report-kpi institutional-report-kpi--real">
+            <span class="institutional-report-kpi__icon" aria-hidden="true"><i class="bi bi-{{ icon }}"></i></span>
+            <div>
+              <p class="institutional-report-kpi__label">{{ label }}</p>
+              <p class="institutional-report-kpi__value" id="sv-{{ key }}">—</p>
+              <span class="institutional-report-kpi__meta"{% if key == 'pct' %} id="sv-fraction"{% endif %}>{{ caption }}</span>
+            </div>
+          </article>
+          {% endfor %}
+        </section>
+        <section class="institutional-report-card" aria-labelledby="sv-question-heading">
+          <div class="institutional-report-card__heading">
+            <div><span class="institutional-report__section-kicker">Valoración</span><h2 id="sv-question-heading">Las tres preguntas de satisfacción</h2></div>
+            <p>Porcentaje de respuestas válidas</p>
+          </div>
+          <div class="survey-legend">
+            <span><i class="survey-favorable"></i>Satisfecho</span>
+            <span><i class="survey-low"></i>Poco satisfecho</span>
+            <span><i class="survey-unhappy"></i>No estoy satisfecho</span>
+          </div>
+          <div id="sv-dist"></div>
+        </section>
+        <div class="survey-panels">
+          <section class="institutional-report-card" aria-labelledby="sv-trend-heading">
+            <div class="institutional-report-card__heading"><div><span class="institutional-report__section-kicker">Tendencia</span><h2 id="sv-trend-heading">Experiencia general por mes</h2></div></div>
+            <label class="survey-control">Mostrar
+              <select id="sv-metric"><option value="rate">Porcentaje satisfecho</option><option value="count">Cantidad de encuestas</option></select>
+            </label>
+            <div id="sv-trend-plot" role="img" aria-label="Tendencia mensual"></div>
+            <label class="survey-control">Consultar mes <select id="sv-inspect"></select></label>
+            <p class="survey-caption" id="sv-trend-detail" aria-live="polite"></p>
+          </section>
+          <section class="institutional-report-card" aria-labelledby="sv-group-heading">
+            <div class="institutional-report-card__heading"><div><span class="institutional-report__section-kicker">Comparación</span><h2 id="sv-group-heading">Satisfacción por grupo</h2></div></div>
+            <label class="survey-control">Agrupar por
+              <select id="sv-group"><option value="area">Área de servicio</option><option value="site">Residencial</option><option value="age">Grupo de edad</option></select>
+            </label>
+            <div id="sv-comparison"></div>
+            <div class="survey-pages">
+              <span id="sv-paging" aria-live="polite"></span>
+              <div>
+                <button type="button" id="sv-prev" aria-label="Grupos anteriores">‹</button>
+                <button type="button" id="sv-next" aria-label="Grupos siguientes">›</button>
+              </div>
+            </div>
+          </section>
+        </div>
+        <details class="survey-notes">
+          <summary>Cómo se calculan los resultados</summary>
+          <p>La satisfacción general es el porcentaje que marcó «Satisfecho» entre quienes contestaron la pregunta de experiencia general. Cada envío cuenta como una encuesta. Las preguntas en blanco aparecen como «Sin respuesta» y quedan fuera del porcentaje de esa pregunta.</p>
+          <p>El año y el mes corresponden a la columna C, fecha del servicio. Las fechas anteriores a 2023, posteriores al envío o ilegibles se incluyen en «Fecha por revisar» y en «Todo el historial».</p>
+          <p>Cuando una encuesta incluye varias áreas, cuenta una vez en cada área seleccionada y una sola vez en el total de encuestas.</p>
+        </details>
+      </div>
+    </main>
+  </div>
+  <script id="sv-cube" type="application/json">{{ snapshot | tojson }}</script>
+</body>
+</html>

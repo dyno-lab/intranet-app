@@ -8,6 +8,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from app.api.routes.auth import router as auth_router
 from app.core.config import require_session_secret
 from app.api.routes.institutional_reports import router as institutional_reports_router
+from app.api.routes.faro_satisfaction import router as faro_satisfaction_router
 from app.api.routes.portal import router as portal_router
 from app.api.routes.platform_settings import router as platform_settings_router
 from app.api.routes.residential_context import router as residential_context_router
@@ -105,6 +106,7 @@ app.include_router(
     institutional_reports_router,
     dependencies=institutional_report_dependencies,
 )  # /reporteinstitucionales/...
+app.include_router(faro_satisfaction_router, dependencies=institutional_report_dependencies)
 app.include_router(auth_router)               # /login, /logout
 app.include_router(residential_context_router)  # /ui/context/residential
 app.include_router(ui_router, prefix="/ui", dependencies=faro_dependencies)   # /ui/...

@@ -32,11 +32,11 @@
           <span class="institutional-report__eyebrow">Consulta agregada</span>
           <h1 id="institutional-reports-title" class="institutional-report__title">Reportes Institucionales</h1>
           <p class="institutional-report__subtitle">
-            Seleccione el programa institucional que desea consultar.
+            Seleccione el reporte que desea consultar.
           </p>
         </section>
 
-        <section class="institutional-report__program-grid" aria-label="Programas disponibles">
+        <section class="institutional-report__program-grid" aria-label="Reportes disponibles">
           <a class="institutional-report-program-card" href="/reporteinstitucionales/farodeesperanza">
             <span class="institutional-report-program-card__icon" aria-hidden="true">
               <i class="bi bi-bar-chart-line"></i>
@@ -55,6 +55,23 @@
             <span class="institutional-report-program-card__action">
               Consultar reporte
               <i class="bi bi-arrow-right" aria-hidden="true"></i>
+            </span>
+          </a>
+          <a class="institutional-report-program-card" href="/reporteinstitucionales/faro/satisfaccion">
+            <span class="institutional-report-program-card__icon" aria-hidden="true">
+              <i class="bi bi-chat-square-heart"></i>
+            </span>
+            <div class="institutional-report-program-card__body">
+              <img class="institutional-report-program-card__logo"
+                   src="{{ request.url_for('static', path='img/logo-faro-esperanza.png') }}"
+                   alt="Faro de Esperanza">
+              <h2 class="institutional-report-program-card__title">Satisfacción de servicios</h2>
+              <p class="institutional-report-program-card__description">
+                Resultados de las encuestas de Faro por fecha del servicio, residencial, área y grupo de edad.
+              </p>
+            </div>
+            <span class="institutional-report-program-card__action">
+              Consultar reporte <i class="bi bi-arrow-right" aria-hidden="true"></i>
             </span>
           </a>
         </section>

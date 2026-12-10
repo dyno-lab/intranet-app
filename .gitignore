@@ -10,6 +10,7 @@
 *.db
 *.sqlite3
 *.sqlite
+/storage/faro_satisfaction/
 
 # Python generated files
 __pycache__/
