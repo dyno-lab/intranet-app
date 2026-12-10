@@ -224,6 +224,43 @@
   padding-top: .6rem;
 }
 
+.survey-profile-base {
+  margin: .65rem 0 .9rem;
+}
+
+.survey-profile-list {
+  list-style: none;
+  padding: 0;
+  margin: .6rem 0 1rem;
+}
+
+.survey-profile-list li {
+  margin: .6rem 0;
+}
+
+.survey-profile-list .survey-group-heading {
+  align-items: baseline;
+}
+
+.survey-profile-list .survey-group-heading strong {
+  font-size: .82rem;
+}
+
+.survey-profile-list .survey-track {
+  height: .42rem;
+  margin-top: .2rem;
+}
+
+.survey-rating-values {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .1rem .85rem;
+}
+
+.survey-rating-values span {
+  display: inline-block;
+}
+
 .survey-notes p,
 .survey-import form,
 .survey-import p {

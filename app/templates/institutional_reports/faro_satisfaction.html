@@ -7,8 +7,8 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css">
   <link rel="stylesheet" href="{{ request.url_for('static', path='css/ui-modern.css') }}">
-  <link rel="stylesheet" href="{{ request.url_for('static', path='css/faro-satisfaction.css') }}?v=1">
-  <script defer src="{{ request.url_for('static', path='js/faro-satisfaction.js') }}?v=1"></script>
+  <link rel="stylesheet" href="{{ request.url_for('static', path='css/faro-satisfaction.css') }}?v=2">
+  <script defer src="{{ request.url_for('static', path='js/faro-satisfaction.js') }}?v=2"></script>
 </head>
 <body class="institutional-report-body">
   <div class="institutional-report institutional-report--faro survey">
@@ -122,11 +122,32 @@
             </div>
           </section>
         </div>
+        <div class="survey-panels survey-profiles">
+          {% for key, title in [('age','Edad de quienes contestaron'), ('area','Áreas de servicio seleccionadas'), ('site','Encuestas por residencial'), ('topic','Los 10 temas de actividad más frecuentes')] %}
+          <section class="institutional-report-card" aria-labelledby="sv-profile-{{ key }}-heading">
+            <div class="institutional-report-card__heading">
+              <div><span class="institutional-report__section-kicker">{{ 'Actividad o taller' if key == 'topic' else 'Perfil de las encuestas' }}</span><h2 id="sv-profile-{{ key }}-heading">{{ title }}</h2></div>
+            </div>
+            <p class="survey-caption survey-profile-base" id="sv-profile-{{ key }}-base"></p>
+            <div id="sv-profile-{{ key }}"></div>
+            {% if key == 'site' %}
+            <div class="survey-pages">
+              <span id="sv-site-paging" aria-live="polite"></span>
+              <div>
+                <button type="button" id="sv-site-prev" aria-label="Residenciales anteriores">‹</button>
+                <button type="button" id="sv-site-next" aria-label="Residenciales siguientes">›</button>
+              </div>
+            </div>
+            {% endif %}
+          </section>
+          {% endfor %}
+        </div>
         <details class="survey-notes">
           <summary>Cómo se calculan los resultados</summary>
           <p>La satisfacción general es el porcentaje que marcó «Satisfecho» entre quienes contestaron la pregunta de experiencia general. Cada envío cuenta como una encuesta. Las preguntas en blanco aparecen como «Sin respuesta» y quedan fuera del porcentaje de esa pregunta.</p>
           <p>El año y el mes corresponden a la columna C, fecha del servicio. Las fechas anteriores a 2023, posteriores al envío o ilegibles se incluyen en «Fecha por revisar» y en «Todo el historial».</p>
-          <p>Cuando una encuesta incluye varias áreas, cuenta una vez en cada área seleccionada y una sola vez en el total de encuestas.</p>
+          <p>Las distribuciones de edad y residencial usan las encuestas que contestaron esa pregunta. Las selecciones múltiples se cuentan una sola vez en su propia categoría. «Por validar» identifica respuestas de residencial pendientes de clasificación.</p>
+          <p>En la distribución por área, cada porcentaje tiene como base las encuestas que marcaron al menos un área. Una encuesta puede aparecer en varias barras, incluso al filtrar por una de sus áreas.</p>
         </details>
       </div>
     </main>

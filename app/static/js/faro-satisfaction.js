@@ -39,6 +39,9 @@
   let trendMonths = [];
   let groups = [];
   let page = 0;
+  const sitesPerPage = 6;
+  let sitePage = 0;
+  let siteProfile = { entries: [], base: 0 };
 
   function element(tag, className, text) {
     const node = document.createElement(tag);
@@ -89,14 +92,14 @@
     if (reviewing) form.elements.month.value = "";
   }
 
-  function matches(row) {
+  function matches(period, siteIndex, areaMask, ageIndex) {
     const { year, month, site, area, age } = selection;
-    if (year === "review" && row.month) return false;
-    if (year && year !== "review" && row.month.slice(0, 4) !== year) return false;
-    if (month && row.month.slice(5) !== month) return false;
-    if (site !== "" && row.site !== Number(site)) return false;
-    if (age !== "" && row.age !== Number(age)) return false;
-    return area === "" || Boolean(row.areaMask & (1 << Number(area)));
+    if (year === "review" && period) return false;
+    if (year && year !== "review" && period.slice(0, 4) !== year) return false;
+    if (month && period.slice(5) !== month) return false;
+    if (site !== "" && siteIndex !== Number(site)) return false;
+    if (age !== "" && ageIndex !== Number(age)) return false;
+    return area === "" || Boolean(areaMask & (1 << Number(area)));
   }
 
   function renderQuestions(sums, surveys) {
@@ -113,12 +116,127 @@
         segment.style.width = (total ? value * 100 / total : 0) + "%";
         stack.append(segment);
       });
-      const details = counts.map((count, answer) => number.format(count) + " «" + responseLabels[answer] + "»");
-      if (total < surveys) details.push(number.format(surveys - total) + " «Sin respuesta»");
+      const details = element("small", "survey-rating-values");
+      counts.forEach((count, answer) => {
+        details.append(element("span", "", responseLabels[answer] + " " + number.format(count) + " (" + percent(count, total) + ")"));
+      });
+      let base = number.format(total) + " respuestas válidas de " + number.format(surveys) + " encuestas";
+      if (total < surveys) base += " · " + number.format(surveys - total) + " «Sin respuesta»";
       row.append(element("strong", "", label), stack, element("b", "", percent(counts[0], total)),
-        element("small", "", details.join(" · ")));
+        details, element("small", "", base));
       container.append(row);
     });
+  }
+
+  function byFrequency(a, b) {
+    return b.count - a.count || a.label.localeCompare(b.label, "es") || a.index - b.index;
+  }
+
+  function drawDistribution(id, entries, scale, showPercent, emptyMessage) {
+    const container = byId("sv-profile-" + id);
+    container.replaceChildren();
+    if (!entries.length) {
+      container.append(element("p", "survey-empty", emptyMessage));
+      return;
+    }
+    const list = element("ul", "survey-profile-list");
+    for (const { label, count } of entries) {
+      const item = element("li");
+      const heading = element("div", "survey-group-heading");
+      const amount = number.format(count) + (showPercent ? " · " + percent(count, scale) : "");
+      heading.append(element("span", "", label), element("strong", "", amount));
+      const track = element("div", "survey-track");
+      track.setAttribute("aria-hidden", "true");
+      const bar = element("span");
+      bar.style.width = (scale ? count * 100 / scale : 0) + "%";
+      track.append(bar);
+      item.append(heading, track);
+      list.append(item);
+    }
+    container.append(list);
+  }
+
+  function renderSitePage() {
+    const { entries, base } = siteProfile;
+    const start = sitePage * sitesPerPage;
+    const end = Math.min(start + sitesPerPage, entries.length);
+    drawDistribution("site", entries.slice(start, end), base, true, "Sin respuestas de residencial para esta selección.");
+    byId("sv-site-paging").textContent = entries.length
+      ? "Categorías " + (start + 1) + "–" + end + " de " + entries.length : "0 categorías";
+    byId("sv-site-prev").disabled = start === 0;
+    byId("sv-site-next").disabled = end >= entries.length;
+  }
+
+  function renderProfiles(total) {
+    for (const [key, labels] of Object.entries(groupLabels)) {
+      const entries = labels.map((label, index) => ({ label, index, count: 0 }));
+      let base = 0;
+      let multiple = 0;
+      for (const row of filtered) {
+        if (key === "area") {
+          let marked = 0;
+          for (const entry of entries) {
+            if (entry.label !== "Sin informar" && (row.areaMask & (1 << entry.index))) {
+              entry.count += row.count;
+              marked++;
+            }
+          }
+          if (marked) base += row.count;
+          if (marked > 1) multiple += row.count;
+        } else {
+          const entry = entries[row[key]];
+          if (entry.label !== "Sin informar") {
+            entry.count += row.count;
+            base += row.count;
+          }
+        }
+      }
+      const summary = number.format(base) + " de " + number.format(total) + " encuestas con respuesta · " + number.format(total - base) + " sin informar";
+      let note = "";
+      if (key === "area") {
+        note = " · " + number.format(multiple) + " con varias áreas. Cada selección cuenta en su área.";
+      } else {
+        const multiLabel = key === "age" ? "Más de un rango" : "Más de un residencial";
+        const multiCount = entries.find((entry) => entry.label === multiLabel)?.count || 0;
+        if (multiCount) note = " · " + number.format(multiCount) + (key === "age" ? " con más de un rango" : " con más de un residencial");
+      }
+      byId("sv-profile-" + key + "-base").textContent = summary + note;
+      // Include zero-count options for comparison, but omit unrelated sites or ages when filtered.
+      const visible = base ? entries.filter((entry) => entry.label !== "Sin informar"
+        && (key === "area" || selection[key] === "" || Number(selection[key]) === entry.index)).sort(byFrequency) : [];
+      if (key === "site") {
+        siteProfile = { entries: visible, base };
+        sitePage = 0;
+        renderSitePage();
+      } else {
+        drawDistribution(key, visible, base, true, "Sin respuestas a esta pregunta para la selección actual.");
+      }
+    }
+  }
+
+  function renderTopics(total) {
+    const base = byId("sv-profile-topic-base");
+    if (!Array.isArray(snapshot.topics) || !Array.isArray(snapshot.topic_counts)) {
+      base.textContent = "La versión de los datos corresponde a una carga anterior.";
+      drawDistribution("topic", [], 0, false, "Un administrador de Faro puede volver a cargar el Excel completo para habilitar esta gráfica.");
+      return;
+    }
+    const entries = snapshot.topics.map((label, index) => ({ label, index, count: 0 }));
+    const reviewFrom = snapshot.topic_review_from ?? entries.length;
+    let withTopic = 0;
+    let pending = 0;
+    for (const [month, site, areaMask, age, topic, count] of snapshot.topic_counts) {
+      if (!entries[topic] || !matches(month, site, areaMask, age)) continue;
+      entries[topic].count += count;
+      withTopic += count;
+      if (topic >= reviewFrom) pending += count;
+    }
+    const top = entries.filter((entry) => entry.count > 0).sort(byFrequency).slice(0, 10);
+    base.textContent = number.format(withTopic) + " de " + number.format(total) + " encuestas con tema"
+      + (pending ? " · " + number.format(pending) + " con tema por identificar. Cada número de «Tema por revisar» identifica un tema distinto dentro de esta carga." : ".")
+      + " Ordenados por cantidad de encuestas.";
+    drawDistribution("topic", top, top[0]?.count || 0, false,
+      total ? "Ninguna encuesta de esta selección tiene un tema registrado." : "Sin encuestas para esta selección.");
   }
 
   function groupResults() {
@@ -292,7 +410,7 @@
     selection = Object.fromEntries(new FormData(form));
     // Disabled controls are omitted from FormData when reviewing dates.
     selection.month = selection.month || "";
-    filtered = cells.filter(matches);
+    filtered = cells.filter((row) => matches(row.month, row.site, row.areaMask, row.age));
     const sums = Array(9).fill(0);
     let pending = 0;
     let total = 0;
@@ -324,6 +442,8 @@
     renderQuestions(sums, total);
     groupResults();
     setupTrend();
+    renderProfiles(total);
+    renderTopics(total);
   }
 
   displayDate("sv-imported", loadFormat, " (Puerto Rico)");
@@ -346,6 +466,8 @@
   byId("sv-group").addEventListener("change", groupResults);
   byId("sv-prev").addEventListener("click", () => { page--; renderPage(); });
   byId("sv-next").addEventListener("click", () => { page++; renderPage(); });
+  byId("sv-site-prev").addEventListener("click", () => { sitePage--; renderSitePage(); });
+  byId("sv-site-next").addEventListener("click", () => { sitePage++; renderSitePage(); });
   render();
   if (typeof ResizeObserver !== "undefined") {
     let previousWidth = byId("sv-trend-plot").clientWidth;

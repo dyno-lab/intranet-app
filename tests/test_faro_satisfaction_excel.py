@@ -1,6 +1,7 @@
 import io
 import json
 import unittest
+from collections import Counter
 from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -88,6 +89,50 @@ class FaroSatisfactionExcelTests(unittest.TestCase):
         self.assertEqual(partial[4:], [1, 1, 0, 0, 1, 0, 0, 0, 1, 3])
         self.assertEqual(complete[4:], [1, 0, 0, 0, 1, 0, 0, 0, 1])
 
+    def test_topic_counts_preserve_filters_and_protect_unreviewed_text(self):
+        snap = build_snapshot(workbook([
+            response(topic=" Tutoría "), response(topic="TUTORÍAS"),
+            response(topic="TUTORÍAS Y ESTUDIOS SUPERVISADOS"),
+            response(topic="PRIVATE NAME", area=None, service=None),
+            response(topic="private name", area="Servicios Recreativos", age=None),
+            response(topic="OTHER PRIVATE VALUE", site="El Carmen"),
+            response(topic="N/A"), response(topic="-"), response(topic=None),
+        ]))
+        self.assertEqual(snap["total"], 9)
+        self.assertEqual(snap["pending"], 1)
+        self.assertEqual(snap["topic_review_from"], 2)
+        self.assertEqual(snap["topics"][:2], ["Tutorías", "Tutorías y estudios supervisados"])
+        self.assertEqual(len(snap["topics"]), 4)
+        counts = {title: sum(row[5] for row in snap["topic_counts"] if row[4] == i)
+                  for i, title in enumerate(snap["topics"])}
+        self.assertEqual(counts["Tutorías"], 2)
+        self.assertEqual(counts["Tutorías y estudios supervisados"], 1)
+        self.assertEqual(sorted(counts[name] for name in snap["topics"][2:]), [1, 2])
+        self.assertEqual(sum(counts.values()), 6)
+        pending_cell, = [row for row in snap["topic_counts"] if not row[0]]
+        self.assertEqual(pending_cell[2], 0)
+        self.assertEqual(pending_cell[5], 1)
+        for value in ("private name", "other private value"):
+            self.assertNotIn(value, json.dumps(snap, ensure_ascii=False).lower())
+
+    def test_repeated_topic_rows_across_ages_and_months_remain_distinct(self):
+        snap = build_snapshot(workbook([
+            response(topic="Tutorías", age="5-12 años"), response(topic="Tutorías", age="60 años o más"),
+            response(topic="Tutorías", age="5-12 años", service=date(2026, 1, 1)),
+            response(topic="Tutorías", age="5-12 años", area="Servicios Educativos, Servicios Recreativos"),
+        ]))
+        self.assertEqual(len(snap["topic_counts"]), 4)
+        self.assertEqual(sum(row[5] for row in snap["topic_counts"]), 4)
+        self.assertEqual(snap["topic_review_from"], 1)
+        self.assertEqual(snap["topics"], ["Tutorías"])
+
+    def test_uninformative_values_do_not_count_as_topics(self):
+        rows = [response(topic=value) for value in ("N/A", None, "-", "Sin tema", "3c21", "2.b.5", "000")]
+        snap = build_snapshot(workbook(rows + [response(topic="Agosto"), response(topic="2K")]))
+        self.assertEqual(snap["total"], 9)
+        self.assertEqual(snap["topics"], ["2K", "Tema por revisar 001"])
+        self.assertEqual(sum(row[5] for row in snap["topic_counts"]), 2)
+
     def test_rejects_invalid_schema_empty_or_unrecognized_values(self):
         for document in (
             workbook([]), workbook([response()], header=tuple(reversed(HEADER))),
@@ -121,3 +166,17 @@ class FaroSatisfactionExcelTests(unittest.TestCase):
         self.assertEqual(sum(sum(row[4:7]) for row in snap["cells"] if row[0].startswith("2026-")), 5152)
         chavier = snap["sites"].index("Arístides Chavier")
         self.assertEqual(sum(row[10] for row in snap["cells"] if row[:2] == ["2026-03", chavier]), 36)
+        topic_totals = Counter()
+        by_filter = Counter()
+        for month, site, areas, age, topic, n in snap["topic_counts"]:
+            topic_totals[snap["topics"][topic]] += n
+            by_filter[(month, site, areas, age)] += n
+        self.assertEqual(sum(topic_totals.values()), 17887)
+        self.assertEqual(topic_totals.most_common(3), [
+            ("Tutorías", 1508), ("Tutorías y estudios supervisados", 492),
+            ("Seguimiento intervención individual", 419),
+        ])
+        self.assertEqual(sum(topic_totals[t] for t in snap["topics"][:snap["topic_review_from"]]), 16657)
+        for cell in snap["cells"]:
+            self.assertLessEqual(by_filter.pop(tuple(cell[:4]), 0), sum(cell[4:7]))
+        self.assertFalse(by_filter)

@@ -6,8 +6,10 @@ import re
 import struct
 import unicodedata
 import zlib
-from collections import defaultdict
+from collections import Counter, defaultdict
 from datetime import date, datetime, timezone
+from functools import lru_cache
+from pathlib import Path
 from typing import BinaryIO
 from zipfile import BadZipFile, ZipFile
 
@@ -47,6 +49,7 @@ _HEADERS = {
     0: ("Timestamp", "Marca temporal"),
     1: ("Residencial",),
     2: ("", "Fecha", "Fecha del servicio", "Fecha de servicio", "Fecha de la actividad"),
+    3: ("¿Cuál fue el tema ofrecido en la actividad?", "Tema", "Tema de la actividad", "Tema ofrecido"),
     4: ("Áreas de Servicios del Programa Faro de Esperanza",),
     5: ("Cómo me sentí con el servicio recibido",),
     6: ("Qué tan satisfecho estas con el personal que brindo el servicio",),
@@ -80,13 +83,15 @@ def _site(value: object) -> int:
 
 
 def _area_mask(value: object, row_number: int) -> int:
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return 0
     # Google Forms joins checkbox answers with commas, also used inside the arts label.
     options = re.split(r",\s*(?=servicios\b)", str(value or ""), flags=re.IGNORECASE)
     mask = 0
     for option in options:
         index = _AREA_INDEX.get(_key(option))
         if index is None:
-            raise SatisfactionImportError(f"Fila {row_number}, columna E: área de servicio vacía o desconocida.")
+            raise SatisfactionImportError(f"Fila {row_number}, columna E: área de servicio desconocida.")
         mask |= 1 << index
     return mask
 
@@ -132,6 +137,39 @@ def _validate_container(stream: BinaryIO) -> None:
     stream.seek(0)
 
 
+@lru_cache(maxsize=1)
+def _reviewed_topics() -> dict[str, str]:
+    # Only these reviewed activity titles may appear verbatim in the report.
+    catalog = Path(__file__).with_name("faro_satisfaction_topics.txt")
+    return {_key(label): label for label in catalog.read_text(encoding="utf-8").splitlines() if label}
+
+
+def _topic_key(value: object) -> str:
+    topic = _key(value)
+    if topic in {"", "n a", "na", "ninguno", "ninguna", "no aplica", "sin informar",
+                 "no informado", "sin especificar", "sin tema"}:
+        return ""
+    if re.fullmatch(r"[0-9 ]+|[1-4] *[a-g](?: *[0-9]+)?", topic):
+        return ""
+    return "tutorias" if topic == "tutoria" else topic
+
+
+def _topic_summary(counts: Counter) -> dict:
+    reviewed = _reviewed_topics()
+    frequencies = Counter()
+    for (*_, topic), count in counts.items():
+        frequencies[topic] += count
+    named = sorted(topic for topic in frequencies if topic in reviewed)
+    # Stable within this import. No raw free text or content-derived hashes are published.
+    unnamed = sorted((topic for topic in frequencies if topic not in reviewed),
+                     key=lambda topic: (-frequencies[topic], topic))
+    indices = {topic: i for i, topic in enumerate(named + unnamed)}
+    labels = [reviewed[topic] for topic in named]
+    labels.extend(f"Tema por revisar {n:03d}" for n in range(1, len(unnamed) + 1))
+    rows = sorted([*dimensions, indices[topic], n] for (*dimensions, topic), n in counts.items())
+    return {"topics": labels, "topic_review_from": len(named), "topic_counts": rows}
+
+
 def _pack_cell(key: tuple, counters: list[int]) -> list:
     ratings = counters[:9]
     submissions = counters[9]
@@ -149,6 +187,7 @@ def _aggregate(rows, imported_at: datetime) -> dict:
 
     # Three ratings for each of F, G and H, followed by the submission count.
     cells = defaultdict(lambda: [0] * 10)
+    topic_counts = Counter()
     total = pending = 0
     latest_submission = None
     for line, row in enumerate(rows, start=2):
@@ -164,6 +203,9 @@ def _aggregate(rows, imported_at: datetime) -> dict:
         else:
             pending += 1
         key = (month, _site(row[1]), _area_mask(row[4], line), _age(row[9], line))
+        topic = _topic_key(row[3])
+        if topic:
+            topic_counts[(*key, topic)] += 1
         counts = cells[key]
         counts[9] += 1
         for question, answer in enumerate(row[5:8]):
@@ -184,6 +226,7 @@ def _aggregate(rows, imported_at: datetime) -> dict:
         "cells": [_pack_cell(key, cells[key]) for key in sorted(cells)],
         "total": total, "pending": pending, "latest_submission": latest_submission.isoformat(),
         "imported_at": imported_at.astimezone(timezone.utc).isoformat(timespec="seconds"),
+        **_topic_summary(topic_counts),
     }
 
 
