@@ -47,6 +47,7 @@ _FARO_REAL_METRICS = [
     "grades",
     "pregnancy",
     "towns_by_municipality",
+    "people_by_residential",
     "adm",
     "courses",
 ]
@@ -362,14 +363,19 @@ def _aggregate_unique_people(
     int,
     int,
     dict[str, int],
+    dict[int, int],
 ]:
     birth_dates_by_person: dict[int, date | None] = {}
     education_by_person: dict[int, str | None] = {}
     municipalities_by_person: dict[int, set[str]] = {}
+    people_by_site: dict[int, set[int]] = {}
     household_head_person_ids: set[int] = set()
-    for person_id, birth_date, education, is_head_of_household, municipality in person_rows:
+    for person_id, birth_date, education, is_head_of_household, municipality, site_id in person_rows:
         if person_id is None:
             continue
+        # Use the site of service, even if a participant has since moved.
+        if site_id is not None:
+            people_by_site.setdefault(site_id, set()).add(person_id)
         if person_id not in birth_dates_by_person:
             birth_dates_by_person[person_id] = birth_date
             education_by_person[person_id] = None
@@ -428,7 +434,27 @@ def _aggregate_unique_people(
         len(household_head_person_ids),
         towns_count,
         ordered_municipality_buckets,
+        {site_id: len(people) for site_id, people in people_by_site.items()},
     )
+
+
+def _residential_coverage(db: Session, counts: dict[int, int]) -> list[dict]:
+    # Keep active sites with zero attendance and historical sites with service.
+    catalog = db.execute(select(
+        Residential.residential_id, Residential.code, Residential.name,
+        Residential.municipality, Residential.is_active,
+    )).all()
+    rows = [
+        {
+            "code": code.strip(),
+            "label": name.strip(),
+            "town": (town or "").strip() or "No informado",
+            "people": counts.get(site_id, 0),
+        }
+        for site_id, code, name, town, active in catalog
+        if active or site_id in counts
+    ]
+    return sorted(rows, key=lambda row: (-row["people"], row["label"].casefold(), row["code"]))
 
 
 def _empty_faro_adm() -> dict:
@@ -917,6 +943,7 @@ def faro_institutional_report_data(
             ProposalParticipant.escolaridad_participante,
             ProposalParticipant.is_head_of_household,
             Residential.municipality,
+            ActivitySession.residential_id,
         )
         .select_from(Attendance)
         .join(ActivitySession, Attendance.session_id == ActivitySession.session_id)
@@ -949,6 +976,7 @@ def faro_institutional_report_data(
         household_heads_count,
         towns_count,
         towns_by_municipality,
+        residential_counts,
     ) = _aggregate_unique_people(db.execute(unique_people_stmt).all(), reference_date)
 
     report_date = func.datefromparts(
@@ -1064,6 +1092,7 @@ def faro_institutional_report_data(
                 "grades": subject_grade_averages,
                 "pregnancy": pregnancy_summary,
                 "towns_by_municipality": towns_by_municipality,
+                "people_by_residential": _residential_coverage(db, residential_counts),
                 "adm": adm_summary,
                 "courses": courses_summary,
             },

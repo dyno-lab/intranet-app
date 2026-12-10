@@ -13878,6 +13878,193 @@ body.institutional-report-body {
   text-align: right;
 }
 
+.faro-residential {
+  container-type: inline-size;
+  font-variant-numeric: tabular-nums;
+}
+
+.faro-residential .institutional-report-card__heading,
+.faro-residential__detail,
+.faro-residential__note {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem 1rem;
+}
+
+.faro-residential__total,
+.faro-residential__detail > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+  color: var(--institutional-muted);
+  font-size: 0.84rem;
+}
+
+.faro-residential__total strong {
+  color: var(--faro-navy);
+  font-size: 1.55rem;
+  font-weight: 850;
+}
+
+.faro-residential__plot {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding-left: 2.35rem;
+}
+
+.faro-residential__group {
+  position: relative;
+  display: flex;
+  height: 10rem;
+  margin: 2.4rem 0 2.2rem;
+}
+
+.faro-residential__group:only-child {
+  grid-column: 1 / -1;
+}
+
+.faro-residential__guide {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  background: #e6eef3;
+  pointer-events: none;
+}
+
+.faro-residential__guide:first-child {
+  background: #b5cbd8;
+}
+
+.faro-residential__guide span {
+  position: absolute;
+  right: calc(100% + 0.4rem);
+  transform: translateY(-50%);
+  color: var(--institutional-muted);
+  font-size: 0.73rem;
+}
+
+.faro-residential__group:nth-child(even) .faro-residential__guide span,
+.faro-residential__detail[hidden] {
+  display: none;
+}
+
+.faro-residential__column {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--faro-navy);
+  text-align: center;
+  font-size: 0.84rem;
+  cursor: pointer;
+}
+
+.faro-residential__column:focus-visible {
+  outline: 2px solid var(--faro-teal-dark);
+  outline-offset: 2px;
+}
+
+.faro-residential__bar {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(64%, 3.5rem);
+  border-radius: 0.36rem 0.36rem 0 0;
+  background: linear-gradient(var(--faro-teal), var(--faro-blue) 55%, var(--faro-navy));
+}
+
+.faro-residential__bar strong,
+.faro-residential__code {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.faro-residential__bar strong {
+  bottom: calc(100% + 0.2rem);
+  font-weight: 800;
+}
+
+.faro-residential__code {
+  top: 100%;
+  padding-top: 0.3rem;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--institutional-muted);
+  font-weight: 700;
+  font-size: 0.78rem;
+}
+
+.faro-residential__column[aria-pressed="true"] .faro-residential__bar {
+  background: linear-gradient(#26b29d, #13685f);
+}
+
+.faro-residential__column[aria-pressed="true"] .faro-residential__code {
+  color: var(--faro-teal-dark);
+  text-decoration: underline;
+  text-underline-offset: 0.2rem;
+}
+
+.faro-residential__detail {
+  padding: 0.7rem 0.9rem;
+  background: var(--faro-teal-soft);
+  color: var(--faro-teal-dark);
+  border-radius: 0.75rem;
+  font-size: 0.85rem;
+}
+
+.faro-residential__detail div strong {
+  color: var(--faro-navy);
+}
+
+.faro-residential__note {
+  margin: 0.7rem 0 0;
+  color: var(--institutional-muted);
+  font-size: 0.76rem;
+}
+
+@container (max-width: 44rem) {
+  .faro-residential__plot {
+    grid-template-columns: minmax(0, 1fr);
+    padding-left: 1.9rem;
+  }
+
+  .faro-residential__group {
+    height: 6.5rem;
+    margin: 2rem 0 1.9rem;
+  }
+
+  .faro-residential__group:nth-child(even) .faro-residential__guide span {
+    display: block;
+  }
+}
+
+@container (max-width: 21rem) {
+  .faro-residential__plot {
+    padding-left: 0;
+  }
+
+  .faro-residential__group .faro-residential__guide span,
+  .faro-residential__group:nth-child(even) .faro-residential__guide span {
+    display: none;
+  }
+
+  .faro-residential__column,
+  .faro-residential__code {
+    font-size: 0.7rem;
+    letter-spacing: -0.035em;
+  }
+}
+
 .institutional-report--faro .institutional-report-card--adm {
   overflow: hidden;
   padding: 0;

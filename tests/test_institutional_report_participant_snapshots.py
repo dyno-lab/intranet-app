@@ -61,9 +61,9 @@ class InstitutionalReportParticipantSnapshotTests(unittest.TestCase):
                 _Result(scalar=2),
                 _Result(
                     values=[
-                        (987654, None, None, False, "Arecibo"),
-                        (-876543, date(2010, 1, 1), "Secundaria", True, "Ponce"),
-                        (None, date(1980, 1, 1), "No debe contar", True, "Vieques"),
+                        (987654, None, None, False, "Arecibo", 1),
+                        (-876543, date(2010, 1, 1), "Secundaria", True, "Ponce", 2),
+                        (None, date(1980, 1, 1), "No debe contar", True, "Vieques", 3),
                     ]
                 ),
                 _Result(values=[]),
@@ -78,6 +78,9 @@ class InstitutionalReportParticipantSnapshotTests(unittest.TestCase):
         )
 
         db.results.append(_Result(values=[]))  # Course aggregate query.
+        db.results.append(_Result(values=[(1, "A", "A", "Arecibo", True),
+                                          (2, "B", "B", "Ponce", True),
+                                          (3, "C", "C", "Vieques", True)]))
         response = institutional_reports.faro_institutional_report_data(
             request=SimpleNamespace(session={}),
             proposal_ids=["17"],
@@ -90,6 +93,7 @@ class InstitutionalReportParticipantSnapshotTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(payload["real"]["people"], 2)
+        self.assertEqual([row["people"] for row in payload["real"]["people_by_residential"]], [1, 1, 0])
         self.assertEqual(
             payload["real"]["age"],
             {

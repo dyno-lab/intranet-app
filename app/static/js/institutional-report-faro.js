@@ -37,6 +37,13 @@
   const municipalityMapStage = root.querySelector("[data-municipality-map-stage]");
   const municipalityMapTooltip = root.querySelector("[data-municipality-map-tooltip]");
   const municipalityMapUrl = "/static/img/maps/puerto-rico-municipalities.svg";
+  const residentialPlot = root.querySelector('[data-chart="residentials"]');
+  const residentialTotal = root.querySelector("[data-residential-total]");
+  const residentialCoverage = root.querySelector("[data-residential-coverage]");
+  const residentialDetail = root.querySelector("[data-residential-detail]");
+  const residentialName = root.querySelector("[data-residential-name]");
+  const residentialTown = root.querySelector("[data-residential-town]");
+  const residentialCount = root.querySelector("[data-residential-count]");
   const admSummaryFields = ["service_types", "services", "duplicates", "unique_participants"];
   const admVisibleSummaryFields = ["services", "duplicates", "unique_participants"];
   const admSummaryValues = Object.fromEntries(
@@ -539,6 +546,87 @@
       });
   };
 
+  const resetResidentialChart = (message, loading = false) => {
+    residentialPlot.replaceChildren();
+    residentialPlot.setAttribute("aria-busy", String(loading));
+    residentialTotal.textContent = loading ? "…" : "—";
+    residentialDetail.hidden = true;
+    residentialCoverage.textContent = message;
+  };
+
+  const renderResidentialChart = (rows, people) => {
+    if (!Array.isArray(rows) || rows.some((row) =>
+      ![row?.code, row?.label, row?.town].every((text) => typeof text === "string" && text.trim())
+      || !Number.isInteger(row.people) || row.people < 0 || row.people > people
+    )) {
+      resetResidentialChart("No fue posible cargar los datos por residencial.");
+      return;
+    }
+    resetResidentialChart("No hay residenciales disponibles.");
+    residentialTotal.textContent = numberFormatter.format(people);
+    if (!rows.length) return;
+
+    const covered = rows.filter((row) => row.people > 0).length;
+    residentialCoverage.textContent = `${covered} de ${rows.length} residenciales con participación`;
+    const maximum = Math.max(1, ...rows.map((row) => row.people));
+    const unit = 10 ** Math.max(0, Math.floor(Math.log10(maximum / 4)));
+    const step = Math.ceil(maximum / (4 * unit)) * unit;
+    let selected;
+
+    // Groups share the same scale when they wrap on smaller screens.
+    const groupSize = Math.ceil(rows.length / Math.ceil(rows.length / 9));
+    for (let offset = 0; offset < rows.length; offset += groupSize) {
+      const group = document.createElement("div");
+      group.className = "faro-residential__group";
+      for (let i = 0; i <= 4; i++) {
+        const guide = document.createElement("span");
+        guide.className = "faro-residential__guide";
+        guide.setAttribute("aria-hidden", "true");
+        guide.style.bottom = `${i * 25}%`;
+        const tick = document.createElement("span");
+        tick.textContent = numberFormatter.format(i * step);
+        guide.append(tick);
+        group.append(guide);
+      }
+      rows.slice(offset, offset + groupSize).forEach((row) => {
+        const value = numberFormatter.format(row.people);
+        const count = row.people === 1 ? "1 participante único" : `${value} participantes únicos`;
+        const label = `${row.code} · ${row.label}`;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.className = "faro-residential__column";
+        button.setAttribute("aria-label", `${label}, ${row.town}, ${count}`);
+        button.setAttribute("aria-pressed", "false");
+        const bar = document.createElement("span");
+        bar.className = "faro-residential__bar";
+        bar.style.height = `${100 * row.people / (4 * step)}%`;
+        const amount = document.createElement("strong");
+        amount.textContent = value;
+        bar.append(amount);
+        const code = document.createElement("span");
+        code.className = "faro-residential__code";
+        code.textContent = row.code;
+        button.append(bar, code);
+        const selectSite = () => {
+          if (selected === button) return;
+          selected?.setAttribute("aria-pressed", "false");
+          selected = button;
+          button.setAttribute("aria-pressed", "true");
+          residentialName.textContent = label;
+          residentialTown.textContent = row.town;
+          residentialCount.textContent = count;
+          residentialDetail.hidden = false;
+        };
+        button.addEventListener("pointerenter", selectSite);
+        button.addEventListener("focus", selectSite);
+        button.addEventListener("click", selectSite);
+        group.append(button);
+        if (!selected) selectSite();
+      });
+      residentialPlot.append(group);
+    }
+  };
+
   const renderTableMessage = (tableBody, columnCount, message) => {
     tableBody.replaceChildren();
     const row = document.createElement("tr");
@@ -953,6 +1041,7 @@
     pregnancyMenValue.textContent = "—";
     pregnancyWorkshopValue.textContent = "—";
     renderTownTable({}, "No fue posible cargar los municipios reales.");
+    resetResidentialChart("No fue posible consultar los residenciales.");
     townTable.removeAttribute("aria-busy");
     setMunicipalityMapStatus(
       "No fue posible cargar el mapa municipal. El ranking permanece disponible.",
@@ -1014,6 +1103,7 @@
     renderGradesChart({}, "Consultando notas reales…");
     gradesChart.setAttribute("aria-busy", "true");
     renderTownTable({}, "Consultando municipios reales…");
+    resetResidentialChart("Consultando residenciales…", true);
     townTable.setAttribute("aria-busy", "true");
     setMunicipalityMapStatus("Consultando mapa municipal…");
     setAdmLoading();
@@ -1080,7 +1170,8 @@
       const adm = normalizeRealAdm(payload);
       const peopleByMunicipality = Object.values(municipalities)
         .reduce((total, value) => total + value, 0);
-      if (peopleByMunicipality !== people) {
+      // A person served in more than one municipality counts once in each.
+      if (peopleByMunicipality < people || Object.values(municipalities).some((value) => value > people)) {
         throw new Error("La distribución real por municipio no coincide con el total de personas.");
       }
       const informedMunicipalities = Object.entries(municipalities)
@@ -1104,6 +1195,7 @@
       pregnancyMenValue.textContent = numberFormatter.format(pregnancy.men);
       pregnancyWorkshopValue.textContent = numberFormatter.format(pregnancy.followups);
       renderTownTable(municipalities);
+      renderResidentialChart(payload.real.people_by_residential, people);
       void renderMunicipalityMap(municipalities);
       admVisibleSummaryFields.forEach((field) => {
         admSummaryValues[field].textContent = numberFormatter.format(adm.summary[field]);

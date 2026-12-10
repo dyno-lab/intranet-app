@@ -17,6 +17,7 @@ os.environ.setdefault("DB_USER", "test-user")
 os.environ.setdefault("DB_PASSWORD", "test-password")
 
 from app.api.routes import institutional_reports  # noqa: E402
+from tests import test_full_monthly_report_data as fixtures  # noqa: E402
 
 
 class _Request:
@@ -88,7 +89,7 @@ class FaroInstitutionalReportDataTests(unittest.TestCase):
                     _Result(values=[1]),
                     _Result(scalar=attendance_count),
                     _Result(values=[attendance_count], scalar=attendance_count),
-                    _Result(values=[(101, date(1990, 1, 1), "Superior", False, "Caguas")]),
+                    _Result(values=[(101, date(1990, 1, 1), "Superior", False, "Caguas", 1)]),
                     _Result(values=[]),
                     _Result(values=[]),
                     _Result(values=[SimpleNamespace(
@@ -104,6 +105,7 @@ class FaroInstitutionalReportDataTests(unittest.TestCase):
                     ]),
                     _Result(values=[]),
                     _Result(values=[]),
+                    _Result(values=[(1, "R1", "Residencial 1", "Caguas", True)]),
                 ])
                 payload = _payload(self._call(db=db, proposal_ids=[1], year=2026))
                 self.assertEqual(payload["real"]["activities"], attendance_count)
@@ -154,6 +156,7 @@ class FaroInstitutionalReportDataTests(unittest.TestCase):
             _Result(values=[]),
             _Result(values=[]),
             _Result(values=[]),
+            _Result(values=[(1, "R1", "Residencial 1", "Ponce", True)]),
         ])
 
         response = self._call(
@@ -174,6 +177,9 @@ class FaroInstitutionalReportDataTests(unittest.TestCase):
         self.assertEqual(payload["real"]["duplicates"], 0)
         self.assertEqual(payload["real"]["towns"], 0)
         self.assertEqual(payload["real"]["towns_by_municipality"], {"No informado": 0})
+        self.assertEqual(payload["real"]["people_by_residential"], [
+            {"code": "R1", "label": "Residencial 1", "town": "Ponce", "people": 0}
+        ])
         self.assertEqual(payload["real"]["grades"], {
             "Español": 0,
             "Matemáticas": 0,
@@ -214,6 +220,7 @@ class FaroInstitutionalReportDataTests(unittest.TestCase):
             "grades",
             "pregnancy",
             "towns_by_municipality",
+            "people_by_residential",
             "adm",
             "courses",
         ])
@@ -224,7 +231,7 @@ class FaroInstitutionalReportDataTests(unittest.TestCase):
         adm_service_types_sql = str(db.statements[6]).lower()
         self.assertIn("adm_service_types.proposal_id in", adm_service_types_sql)
         self.assertIn("adm_service_types.is_active", adm_service_types_sql)
-        self.assertEqual(len(db.statements), 8)
+        self.assertEqual(len(db.statements), 9)
         self.assertEqual(payload["real"]["courses"]["unique_people"], 0)
 
     def test_data_endpoint_deduplicates_people_and_returns_aggregate_profiles_without_pii(self):
@@ -233,17 +240,17 @@ class FaroInstitutionalReportDataTests(unittest.TestCase):
             _Result(scalar=9),
             _Result(scalar=10),
             _Result(values=[
-                (90_101, date(2014, 12, 31), "  ", None, None),
-                (90_101, date(2014, 12, 31), " Elemental ", True, " Caguas "),
-                (90_101, date(2014, 12, 31), "Superior", False, "Cidra"),
-                (90_102, date(2014, 12, 31), "Elemental", False, "Caguas"),
-                (90_103, date(2014, 12, 31), " Intermedia ", True, " Cidra "),
-                (90_104, date(2000, 2, 2), None, None, None),
-                (90_105, date(2000, 2, 2), " Superior ", True, " "),
-                (90_105, date(2000, 2, 2), "Superior", True, " Cayey "),
-                (90_106, date(2007, 12, 31), "", False, "Cidra"),
-                (90_107, date(1966, 12, 31), "Superior", True, "Caguas"),
-                (90_108, None, None, None, None),
+                (90_101, date(2014, 12, 31), "  ", None, None, None),
+                (90_101, date(2014, 12, 31), " Elemental ", True, " Caguas ", 1),
+                (90_101, date(2014, 12, 31), "Superior", False, "Cidra", 2),
+                (90_102, date(2014, 12, 31), "Elemental", False, "Caguas", 1),
+                (90_103, date(2014, 12, 31), " Intermedia ", True, " Cidra ", 2),
+                (90_104, date(2000, 2, 2), None, None, None, None),
+                (90_105, date(2000, 2, 2), " Superior ", True, " ", None),
+                (90_105, date(2000, 2, 2), "Superior", True, " Cayey ", 3),
+                (90_106, date(2007, 12, 31), "", False, "Cidra", 2),
+                (90_107, date(1966, 12, 31), "Superior", True, "Caguas", 1),
+                (90_108, None, None, None, None, None),
             ]),
             _Result(values=[
                 (90_101, 1, 2026, 1, 1, 60, 70, 80, 90),
@@ -315,6 +322,9 @@ class FaroInstitutionalReportDataTests(unittest.TestCase):
             _Result(values=["Nuclear", "Monoparental"]),
             _Result(values=[(90_101, 1, "reposteria"), (90_101, 1, "reposteria"),
                             (90_101, 1, "charcuteria"), (90_102, 2, None)]),
+            _Result(values=[(1, "R1", "Residencial 1", "Caguas", True),
+                            (2, "R2", "Residencial 2", "Cidra", True),
+                            (3, "R3", "Residencial 3", "Cayey", True)]),
         ])
 
         response = self._call(
@@ -734,6 +744,67 @@ class FaroInstitutionalReportDataTests(unittest.TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn("no están disponibles", _payload(response)["detail"])
         self.assertEqual(len(db.statements), 1)
+
+
+class FaroResidentialCoverageTests(unittest.TestCase):
+    def setUp(self):
+        fixture = fixtures.FullMonthlyReportDataTests()
+        fixture.setUp()
+        self.addCleanup(fixture.doCleanups)
+        self.db = fixture.db
+        self.db.connection().connection.dbapi_connection.create_function(
+            "datefromparts", 3, lambda y, m, d: date(y, m, d).isoformat()
+        )
+        for site, active in ((3, True), (4, False), (5, False)):
+            fixture.insert("residentials", residential_id=site, code=f"R{site}",
+                           name=f"Residencial {site}", municipality="Guayama", is_active=active)
+        for person in (51, 52):
+            fixture.insert("persons", person_id=person)
+        for enrollment, person, proposal in [(101, 51, 1), (102, 51, 2), (103, 52, 1)]:
+            fixture.insert("proposal_participants", proposal_participant_id=enrollment,
+                           person_id=person, proposal_id=proposal)
+        for session, site, proposal, day in [(10, 1, 1, 1), (11, 1, 2, 2), (12, 2, 2, 3),
+                                             (13, 4, 1, 4), (14, None, 1, 5)]:
+            fixture.insert("activity_sessions", session_id=session, proposal_id=proposal,
+                           residential_id=site, session_date=date(2026, 8, day), activity_code_id=10)
+        for key, (session, enrollment, present) in enumerate([
+            (10, 101, True), (10, 103, True), (11, 102, True), (12, 102, True),
+            (12, 103, True),  # La inscripción corresponde a otra propuesta.
+            (13, 103, False), (13, 101, True), (14, 103, True),
+        ], start=20):
+            fixture.insert("attendance", attendance_id=key, session_id=session,
+                           proposal_participant_id=enrollment, attended=present)
+        self.db.commit()
+
+    def report(self, proposals=(1, 2), **filters):
+        response = institutional_reports.faro_institutional_report_data(
+            request=_Request(), db=self.db, proposal_ids=list(proposals),
+            **{"year": 2026, "start_date": None, "end_date": None, **filters},
+        )
+        self.assertEqual(response.status_code, 200)
+        return _payload(response)["real"]
+
+    def test_counts_each_person_once_per_session_site_and_once_globally(self):
+        real = self.report()
+        self.assertEqual(real["people"], 2)
+        self.assertEqual(real["people_by_residential"], [
+            {"code": f"R{site}", "label": f"Residencial {site}", "town": town, "people": people}
+            for site, town, people in [(1, "Ponce", 2), (2, "Ponce", 1),
+                                       (4, "Guayama", 1), (3, "Guayama", 0)]
+        ])
+
+    def test_filters_keep_active_zeros_and_do_not_guess_missing_sites(self):
+        for proposals, filters, total, expected in [
+            ([2], {}, 1, {"R1": 1, "R2": 1, "R3": 0}),
+            ([1, 2], {"start_date": "2026-08-03", "end_date": "2026-08-03"},
+             1, {"R1": 0, "R2": 1, "R3": 0}),
+            ([1], {"start_date": "2026-08-05"}, 1, {"R1": 0, "R2": 0, "R3": 0}),
+            ([1, 2], {"year": 2025}, 0, {"R1": 0, "R2": 0, "R3": 0}),
+        ]:
+            with self.subTest(proposals=proposals, filters=filters):
+                real = self.report(proposals, **filters)
+                self.assertEqual(real["people"], total)
+                self.assertEqual({r["code"]: r["people"] for r in real["people_by_residential"]}, expected)
 
 
 class FaroAttendanceCountTests(unittest.TestCase):

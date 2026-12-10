@@ -189,12 +189,13 @@ class ParticipantTransferTests(unittest.TestCase):
 
     def test_geographic_totals_count_each_served_town_but_one_person(self):
         from app.api.routes.institutional_reports import _aggregate_unique_people
-        result = _aggregate_unique_people([(1, None, None, False, "Ponce"),
-                                          (1, None, None, False, "Guayama"),
-                                          (1, None, None, False, "Ponce")], date(2026, 11, 1))
+        result = _aggregate_unique_people([(1, None, None, False, "Ponce", 10),
+                                          (1, None, None, False, "Guayama", 20),
+                                          (1, None, None, False, "Ponce", 10)], date(2026, 11, 1))
         self.assertEqual(result[0], 1)
         self.assertEqual(result[4], 2)
         self.assertEqual(result[5], {"Guayama": 1, "Ponce": 1, "No informado": 0})
+        self.assertEqual(result[6], {10: 1, 20: 1})
 
     def test_preview_does_not_write_and_changed_number_requires_new_confirmation(self):
         from app.services.participant_transfers import preview_transfer
