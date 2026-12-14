@@ -365,9 +365,9 @@
         </p>
       </div>
       <div class="participants-toolbar__actions">
-        <a class="btn btn-outline-success" href="/ui/new-list/export.csv{% if new_list_query_string %}?{{ new_list_query_string }}{% endif %}">
-          <i class="bi bi-filetype-csv" aria-hidden="true"></i>
-          <span>Exportar CSV</span>
+        <a class="btn btn-outline-success" href="/ui/new-list/export.xlsx{% if new_list_query_string %}?{{ new_list_query_string }}{% endif %}">
+          <i class="bi bi-file-earmark-excel" aria-hidden="true"></i>
+          <span>Exportar Excel</span>
         </a>
         <span class="participants-toolbar__meta">
           {% if current_user %}Viendo como: {{ current_user.username }}{% endif %}

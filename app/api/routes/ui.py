@@ -6,7 +6,7 @@ import unicodedata
 from datetime import date, datetime
 from urllib.parse import parse_qsl, urlencode
 from fastapi import APIRouter, Depends, Request, Form, HTTPException
-from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response, StreamingResponse
 from starlette.datastructures import FormData
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import and_, case, delete, func, or_, select, update
@@ -72,6 +72,7 @@ from app.services.participant_residency import (
     require_session_stay_compatibility,
 )
 from app.services.participant_transfers import require_available_number
+from app.services.participant_list_excel import PARTICIPANT_COLUMNS, participant_list_excel
 from app.services.participant_history import residential_history_page, participant_history_context
 from app.services.community_identity import (
     linked_identity, has_identity_review, pending_identity_review, linked_participant_ids,
@@ -1441,15 +1442,13 @@ def delete_participant(
     return _redirect_with_msg("/ui/new-list", "Participante eliminado exitosamente.")
 
 
-@router.get("/new-list/export.csv")
-def export_participants_csv(
+def _participant_export_query(
     request: Request,
     age_range: str | None = None,
     age_min: str | None = None,
     age_max: str | None = None,
     expediente_num: str | None = None,
     residential_id: str | None = None,
-    db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
     is_admin_supervisor = has_global_residential_access(current_user)
@@ -1475,58 +1474,55 @@ def export_participants_csv(
     if selected_residential_id:
         stmt = stmt.where(Participant.residential_id == selected_residential_id)
 
-    participants = db.execute(stmt).scalars().all()
+    return stmt
 
+
+def _participant_export_row(participant: Participant) -> dict:
+    row = {
+        column: getattr(participant, column)
+        for column in PARTICIPANT_COLUMNS if column not in ("edad", "estado")
+    }
+    row["edad"] = _calc_age(participant.fecha_nacimiento)
+    row["estado"] = "Activo" if _is_participant_active(participant) else "Inactivo"
+    return row
+
+
+@router.get("/new-list/export.csv")
+def export_participants_csv(stmt=Depends(_participant_export_query), db: Session = Depends(get_db)):
     rows = []
-    for p in participants:
-        rows.append([
-            p.participant_id,
-            p.expediente_num or "",
-            p.nombre or "",
-            p.inicial or "",
-            p.apellido_paterno or "",
-            p.apellido_materno or "",
-            p.fecha_nacimiento.isoformat() if p.fecha_nacimiento else "",
-            _calc_age(p.fecha_nacimiento) if p.fecha_nacimiento else "",
-            p.genero or "",
-            p.estatus or "",
-            "Activo" if _is_participant_active(p) else "Inactivo",
-            p.vca or "",
-            p.primera_vez or "",
-            p.escolaridad_participante or "",
-            p.composicion_familiar or "",
-            p.grupo_familiar or "",
-            p.fuente_ingreso_principal or "",
-            p.rango_ingreso or "",
-            p.edificio or "",
-            p.apart or "",
-        ])
-
+    for participant in db.scalars(stmt):
+        row = _participant_export_row(participant)
+        rows.append([row[column] for column in PARTICIPANT_COLUMNS])
     return _csv_response(
         filename=f"participantes_{date.today().isoformat()}.csv",
-        headers=[
-            "participant_id",
-            "expediente_num",
-            "nombre",
-            "inicial",
-            "apellido_paterno",
-            "apellido_materno",
-            "fecha_nacimiento",
-            "edad",
-            "genero",
-            "estatus",
-            "estado",
-            "vca",
-            "primera_vez",
-            "escolaridad_participante",
-            "composicion_familiar",
-            "grupo_familiar",
-            "fuente_ingreso_principal",
-            "rango_ingreso",
-            "edificio",
-            "apart",
-        ],
+        headers=PARTICIPANT_COLUMNS,
         rows=rows,
+    )
+
+
+@router.get("/new-list/export.xlsx")
+def export_participants_excel(stmt=Depends(_participant_export_query), db: Session = Depends(get_db)):
+    stmt = stmt.add_columns(Residential.name).outerjoin(
+        Residential, Residential.residential_id == Participant.residential_id
+    )
+    today = date.today()
+    records = (
+        {
+            **_participant_export_row(participant),
+            "residential_id": participant.residential_id,
+            "residencial": residential_name,
+            "jefe_familia": "Sí" if participant.is_head_of_household else "No",
+        }
+        for participant, residential_name in db.execute(stmt)
+    )
+    return Response(
+        content=participant_list_excel(records, ATTENDANCE_AGE_RANGE_OPTIONS, today),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={
+            "Content-Disposition": f'attachment; filename="participantes_{today.isoformat()}.xlsx"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 
