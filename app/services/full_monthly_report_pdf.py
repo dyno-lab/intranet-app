@@ -275,8 +275,8 @@ def build_full_monthly_pdf(data: dict, supplements: dict) -> bytes:
             [item["total_all"] for item in programs],
             [dict(_program_participations(data["hoja_cotejo"])).get(code, 0) for code in program_codes], data["period_label"]),
         charts.residential_services_pdf([(r["residential_name"], r["duplicado"]["total_all"]) for r in residentials], data["period_label"]),
+        charts.population_activities_pdf(_reference_population_panels(data["hoja_cotejo"]), data["period_label"]),
         _original("por_programa", data["por_programa"], authorized)]
-    parts.append(charts.population_activities_pdf(_reference_population_panels(data["hoja_cotejo"]), data["period_label"]))
     section(4, parts)
     section(5, [_original("duplicado", row["duplicado"], authorized) for row in residentials],
             [(row["residential_name"], index) for index, row in enumerate(residentials)])

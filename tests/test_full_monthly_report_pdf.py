@@ -68,6 +68,14 @@ class FullMonthlyReportPdfTests(unittest.TestCase):
             else:
                 self.assertIn(f"Informe completo - {number} / {len(reader.pages)}", page.extract_text())
 
+    def test_population_chart_immediately_follows_residential_pie_before_program_reports(self):
+        reader = self.build()
+        start, stop = [reader.get_destination_page_number(item) for item in reader.outline[4:6]]
+        pages = [page.extract_text() for page in reader.pages[start:stop]]
+        pie = next(i for i, text in enumerate(pages) if "Gráfica 3:" in text)
+        self.assertIn("Gráfica 4:", pages[pie + 1])
+        self.assertIn("Reporte: por_programa", pages[pie + 2])
+
     def test_manual_missing_target_does_not_become_zero_or_create_a_global_target(self):
         reader = self.build(targets={1: 0})
         text = " ".join(self.section_text(reader, "X.").split())
