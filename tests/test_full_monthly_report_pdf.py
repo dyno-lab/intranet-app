@@ -58,8 +58,8 @@ class FullMonthlyReportPdfTests(unittest.TestCase):
         self.assertIn("Promedio general", notes[1])
         self.assertIn("Notas por residencial", notes[2])
         self.assertIn("Notas por materia", notes[3])
-        for subject in ("Español", "Inglés", "Matemáticas", "Ciencias"):
-            self.assertIn(subject, notes[3])
+        for page in notes:
+            self.assertIn("Fuera del período de notas", page)
         self.assertIn("XIV. FOTOS", " ".join(reader.pages[destinations[13]].extract_text().split()))
         self.assertEqual(destinations, sorted(set(destinations)))
         self.assertGreater(destinations[0], 1)
@@ -185,7 +185,8 @@ class FullMonthlyReportPdfTests(unittest.TestCase):
         self.data = self.fixture.build()
         reader = self.build()
         self.assertEqual(len(reader.outline), 14)
-        self.assertIn("Residencial 30", self.section_text(reader, "XIII."))
+        self.assertNotIn("Residencial 30", self.section_text(reader, "XIII."))
+        self.assertIn("Fuera del período de notas", self.section_text(reader, "XIII."))
         self.assertIn("Residencial 30", self.section_text(reader, "III."))
         visits = " ".join(self.section_text(reader, "IX.").split())
         self.assertIn("Residencial 30 0", visits)

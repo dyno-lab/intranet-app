@@ -131,8 +131,10 @@ def _residentials(c, data):
         _text(c, 588 + i * 39, 488, label, 10, bold=True)
 
     rows = list(_sites(data))
-    if not sum(notes["pie_values"]):
-        _text(c, MARGIN, 464, "Sin notas registradas con promedio de A a F en este período.", color=MUTED)
+    _text(c, MARGIN, 467,
+          f'Último informe con datos por residencial y propuesta desde el inicio del año escolar '
+          f'({notes["school_year_start"]:%d/%m/%Y}) hasta el {notes["age_as_of"]:%d/%m/%Y}.',
+          10, color=INK)
     # Split large rosters into columns on the same physical page.
     panels = max(1, ceil(len(rows) / 36))
     per_panel = max(1, ceil(len(rows) / panels))
@@ -141,14 +143,17 @@ def _residentials(c, data):
     font_size = min(9.5, line_height * .72)
     for panel in range(panels):
         left = MARGIN + panel * (panel_width + 14)
-        label_width = 167 if panels == 1 else panel_width * .45
-        count_x = left + label_width + 15
-        bar_x = left + label_width + 41
-        bar_width = panel_width - label_width - 49 - (215 if panels == 1 else 0)
+        label_width = 155 if panels == 1 else panel_width * .36
+        source_width = 107 if panels == 1 else panel_width * .23
+        source_x = left + label_width + source_width / 2
+        count_x = left + label_width + source_width + 15
+        bar_x = count_x + 26
+        bar_width = left + panel_width - bar_x - (223 if panels == 1 else 8)
         _fill(c, left, 429, panel_width, 22, PALE)
-        _text(c, left + 6, 436, "Residencial", 9, bold=True, color=INK)
+        _text(c, left + 6, 436, "Residencial", 9, bold=True, color=INK, limit=label_width - 9)
+        _text(c, source_x, 436, "Último informe", 9, align="center", bold=True, color=INK, limit=source_width - 4)
         _text(c, count_x, 436, "Total", 9, align="center", bold=True, color=INK)
-        _text(c, bar_x + bar_width / 2, 436, "Distribución", 9, align="center", bold=True, color=INK)
+        _text(c, bar_x + bar_width / 2, 436, "Distribución", 9, align="center", bold=True, color=INK, limit=bar_width)
         if panels == 1:
             for i, label in enumerate(letters):
                 _text(c, left + panel_width - 193 + i * 43, 436, label, 9, bold=True, color=INK, align="center")
@@ -158,9 +163,14 @@ def _residentials(c, data):
             if idx % 2:
                 _fill(c, left, bottom, panel_width, line_height, STRIPE)
             _text(c, left + 6, baseline, row["residential_name"], font_size, limit=label_width - 9)
+            source = " / ".join(
+                f'{notes["month_lookup"][month][:3]}. {year}' for year, month in row.get("source_periods", ())
+            )
+            _text(c, source_x, baseline, source or "Sin datos", font_size, color=INK if source else MUTED,
+                  align="center", limit=source_width - 4)
             _text(c, count_x, baseline, row["total"], font_size, bold=True, align="center")
             if not row["total"]:
-                _text(c, bar_x, baseline, "Sin promedio", font_size, color=MUTED)
+                _text(c, bar_x, baseline, "Sin promedio", font_size, color=MUTED, limit=bar_width)
                 continue
             x = bar_x
             for i, segment in enumerate(row["breakdown"]):
@@ -171,7 +181,9 @@ def _residentials(c, data):
                     _text(c, left + panel_width - 193 + i * 43, baseline, f'{segment["percentage"]:.1f}%',
                           font_size - .5, align="center")
                 x += width
-    _text(c, MARGIN, 30, "Cada barra representa el 100% de los promedios de su residencial.", 9, color=MUTED)
+    caption = ("Cada barra representa el 100% de los promedios de su residencial." if sum(notes["pie_values"])
+               else "Sin notas registradas con promedio de A a F en este período.")
+    _text(c, MARGIN, 30, caption, 9, color=MUTED)
     c.showPage()
 
 
@@ -196,8 +208,25 @@ def notes_pdf(data: dict) -> bytes:
     canvas = Canvas(output, pagesize=letter, pageCompression=1)
     canvas.setTitle("Informe de notas académicas - " + data["period_label"])
     canvas.setAuthor("Programa Faro de Esperanza")
-    _overview(canvas, data)
-    _residentials(canvas, data)
-    _subjects(canvas, data)
+    notice = data["notas"].get("period_notice")
+    if notice:
+        for title, size in (
+            ("Promedio general de los participantes", letter),
+            ("Notas por residencial", landscape(letter)),
+            ("Notas por materia", letter),
+        ):
+            _heading(canvas, data, title, size)
+            width, height = size
+            y = height / 2 + 18
+            _fill(canvas, MARGIN, y - 46, width - 2 * MARGIN, 92, STRIPE)
+            _fill(canvas, MARGIN, y - 46, 3, 92, charts.BLUE)
+            _text(canvas, width / 2, y + 4, notice, 16, bold=True, color=INK, align="center")
+            _text(canvas, width / 2, y - 18, "El período de notas comienza en agosto y termina en mayo.",
+                  11, color=MUTED, align="center")
+            canvas.showPage()
+    else:
+        _overview(canvas, data)
+        _residentials(canvas, data)
+        _subjects(canvas, data)
     canvas.save()
     return output.getvalue()

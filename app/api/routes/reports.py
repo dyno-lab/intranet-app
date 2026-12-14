@@ -9,7 +9,7 @@ from datetime import date, datetime
 from fastapi import APIRouter, Depends, Request, Form, HTTPException
 from fastapi.responses import HTMLResponse, StreamingResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import and_, or_, case, distinct, extract, func, select
+from sqlalchemy import Select, and_, or_, case, distinct, extract, func, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
@@ -2383,6 +2383,7 @@ def _build_notes_context(
     end_date: date | str | None = None,
     *,
     individual_age_as_of: date | None = None,
+    selected_item_ids: Select | None = None,
 ):
     period = _build_period_filter(period_type, month, year, start_date, end_date)
     base_context = _base_reports_context(db, current_user, MONTH_OPTIONS)
@@ -2435,7 +2436,10 @@ def _build_notes_context(
             .where(_proposal_filter(SchoolGradeReport.proposal_id, proposal_id))
         )
 
-        if period["is_custom"]:
+        if selected_item_ids is not None:
+            # The full monthly PDF selects a different source month per site.
+            stmt = stmt.where(SchoolGradeReportItem.report_item_id.in_(selected_item_ids))
+        elif period["is_custom"]:
             stmt = stmt.where(
                 func.datefromparts(SchoolGradeReport.report_year, SchoolGradeReport.report_month, 1) >= period["start_date"],
                 func.datefromparts(SchoolGradeReport.report_year, SchoolGradeReport.report_month, 1) <= period["end_date"],
@@ -2452,12 +2456,15 @@ def _build_notes_context(
             stmt = stmt.where(SchoolGradeReport.residential_id == selected_user.residential_id)
             residential_name = _residential_from_user(selected_user)
 
-        participant_snapshots: dict[tuple[int | str, int], dict] = {}
+        # Reports from different months may include the same person before
+        # and after a transfer, even when only one proposal was selected.
+        deduplicate_sites = selected_item_ids is not None or len(_proposal_ids(proposal_id)) > 1
+        participant_snapshots: dict[tuple[int | str | None, int], dict] = {}
         for item, report, participant, residential, proposal_participant in db.execute(stmt).all():
             participant = _participant_snapshot_view(participant, proposal_participant)
             residential_key = report.residential_id if report.residential_id is not None else "unassigned"
             residential_label = _normalize_text(residential.name if residential else "") or "Sin residencial"
-            key = (None if len(_proposal_ids(proposal_id)) > 1 else residential_key, participant.participant_id)
+            key = (None if deduplicate_sites else residential_key, participant.participant_id)
             report_sort = (report.report_year or 0, report.report_month or 0, report.report_id or 0)
             snapshot = participant_snapshots.get(key)
             current_snapshot = {
@@ -2518,8 +2525,10 @@ def _build_notes_context(
                     "residential_id": snapshot["residential_id"],
                     "residential_name": snapshot["residential_name"],
                     "counts": {letter: 0 for letter in note_letters},
+                    "source_periods": set(),
                 },
             )
+            residential_bucket["source_periods"].add(snapshot["latest_sort"][:2])
             avg_letter = _grade_letter_from_average(snapshot["average_grade"])
             if avg_letter in note_letters:
                 residential_bucket["counts"][avg_letter] += 1
@@ -2536,6 +2545,7 @@ def _build_notes_context(
                 **bucket["counts"],
                 "total": sum(bucket["counts"].values()),
                 "breakdown": _build_percentage_breakdown(bucket["counts"], note_letters),
+                **({"source_periods": sorted(bucket["source_periods"])} if selected_item_ids is not None else {}),
             }
             for bucket in sorted(
                 residential_summary.values(),

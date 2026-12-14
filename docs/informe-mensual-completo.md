@@ -27,8 +27,26 @@ tabla de edades y espacio de firma, la distribución por residencial y las
 gráficas de Español, Inglés, Matemáticas y Ciencias. Se conserva este orden
 incluso en meses sin notas. El índice y los marcadores se calculan al generar el PDF.
 
-La consulta de Notas usa las propuestas, el mes y el año seleccionados.
-En el informe completo, la edad se calcula al último día de ese mes. Hay una
+En el informe completo se toma el último informe de Notas con datos de cada
+residencial y propuesta, desde el 1 de agosto del año escolar correspondiente
+hasta el cierre del mes solicitado. El ciclo termina el 31 de mayo del año
+siguiente. Por ejemplo, en noviembre de 2026 un residencial puede aportar
+notas de octubre y otro de noviembre. En agosto de 2027 comienza un ciclo nuevo.
+
+En junio y julio se conservan la portada, las tres páginas de contenido y la
+entrada en el índice. Las cuatro páginas indican **Fuera del período de notas**.
+El informe completo omite las calificaciones incluso si hay informes guardados
+para esos meses. El reporte individual de Notas mantiene su filtro de período exacto.
+
+Un informe vacío o con solo una lista de estudiantes sin calificaciones no
+sustituye al anterior. Cuentan las notas de cero, kínder, educación especial
+y salón contenido. Se usa un solo informe por residencial y propuesta, sin
+completar sus filas con estudiantes de entregas anteriores. Si un participante
+figura en varios informes seleccionados, se cuenta una sola vez con el registro
+más reciente. La columna **Último informe** identifica los meses utilizados
+por residencial o indica **Sin datos** cuando no hay registros del ciclo.
+
+La edad se calcula al último día del mes solicitado. Hay una
 fila por edad de 5 a 20 y, si corresponde, filas para menores de 5, mayores
 de 20 y participantes sin edad válida. El reporte individual conserva sus rangos.
 Especial y K pueden coincidir con un promedio sin sumar otra persona al total.

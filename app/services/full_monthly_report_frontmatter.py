@@ -118,10 +118,25 @@ def cover_pdf(data: dict, supplements: dict) -> bytes:
 
 
 def section_cover_pdf(index: int, data: dict) -> bytes:
-    """Return the unchanged reference divider (zero-based section index)."""
+    """Use the reference divider, marking section XIII outside the grades period."""
     if not 0 <= index < len(SECTION_TITLES):
         raise ValueError("La sección del informe no existe.")
-    return (ASSETS / f"section_{index + 1:02d}.pdf").read_bytes()
+    asset = ASSETS / f"section_{index + 1:02d}.pdf"
+    if index != 12 or not data.get("notas", {}).get("period_notice"):
+        return asset.read_bytes()
+
+    writer = PdfWriter()
+    page = writer.add_page(PdfReader(asset).pages[0])
+    overlay = BytesIO()
+    canvas = Canvas(overlay, pagesize=letter)
+    canvas.setFillColorRGB(.09, .21, .36)
+    canvas.setFont(_fonts()["bold"], 17)
+    canvas.drawString(72, 405, data["notas"]["period_notice"])
+    canvas.setFont(_fonts()["normal"], 13)
+    canvas.drawString(72, 383, data["period_label"])
+    canvas.save()
+    page.merge_page(PdfReader(overlay).pages[0])
+    return _write(writer)
 
 
 def contents_pdf(entries: list[dict], data: dict) -> bytes:

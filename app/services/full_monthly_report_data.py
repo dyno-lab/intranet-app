@@ -11,7 +11,7 @@ from datetime import date
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import func, select, union
+from sqlalchemy import func, or_, select, union
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_admin_or_supervisor
@@ -24,6 +24,7 @@ from app.models.proposal import Proposal
 from app.models.residential import Residential
 from app.models.school_dropout_report import SchoolDropoutReport
 from app.models.school_grade_report import SchoolGradeReport
+from app.models.school_grade_report_item import SchoolGradeReportItem
 from app.models.user import User
 from app.models.visit_report import VisitReport
 from app.services.hoja_cotejo_admin_service import build_hoja_cotejo_admin_context
@@ -34,6 +35,48 @@ from app.services.full_monthly_report_extension import consolidate_extension_che
 
 
 VISIT_CERTIFICATION_CODES = ("1.a.2", "1.a.9", "2.b.2", "3.c.2", "3.c.10", "3.c.20", "4.d.2")
+SCHOOL_YEAR_START_MONTH = 8
+SCHOOL_YEAR_END_MONTH = 5
+
+
+def _latest_grade_items(proposal_ids: list[int], school_start: date, cutoff: date):
+    """Select all usable rows of the latest report for each proposal and site."""
+    report = SchoolGradeReport
+    item = SchoolGradeReportItem
+    # A facilitator can add a roster before entering marks. Exclude those
+    # placeholders before ranking, but keep zero and non-graded K/EE entries.
+    has_data = or_(
+        func.coalesce(
+            item.average_grade, item.spanish_grade, item.english_grade, item.math_grade,
+            item.science_grade, item.social_studies_grade, item.elective_1_grade,
+            item.elective_2_grade, item.elective_3_grade, item.elective_4_grade,
+        ).is_not(None),
+        item.grade_level.in_(("K", "EE")),
+        item.is_content_room == True,  # noqa: E712
+    )
+    # All participants in the same report share a rank. Never fill gaps in a
+    # newer report with individual participants from an earlier one.
+    ranked = (
+        select(
+            item.report_item_id,
+            func.dense_rank().over(
+                partition_by=(report.proposal_id, report.residential_id),
+                order_by=(report.report_year.desc(), report.report_month.desc(), report.report_id.desc()),
+            ).label("report_rank"),
+        )
+        .select_from(report)
+        .join(item, item.report_id == report.report_id)
+        .where(
+            report.proposal_id.in_(proposal_ids),
+            report.report_month.between(1, 12),
+            (report.report_year * 100 + report.report_month).between(
+                school_start.year * 100 + school_start.month, cutoff.year * 100 + cutoff.month,
+            ),
+            has_data,
+        )
+        .subquery()
+    )
+    return select(ranked.c.report_item_id).where(ranked.c.report_rank == 1)
 
 
 def _visit_certification(db, proposal_ids, month, year, residentials):
@@ -80,7 +123,7 @@ class _GlobalReportUser:
         return getattr(object.__getattribute__(self, "_user"), name)
 
 
-def _coverage(db: Session, proposal_ids: list[int], month: int, year: int) -> dict[str, Any]:
+def _coverage(db: Session, proposal_ids: list[int], month: int, year: int, grade_sites: set) -> dict[str, Any]:
     """Describe historical scope that existing residential selectors exclude."""
     start = date(year, month, 1)
     end = date(year, month, monthrange(year, month)[1])
@@ -91,7 +134,7 @@ def _coverage(db: Session, proposal_ids: list[int], month: int, year: int) -> di
             ActivitySession.session_date <= end,
         ),
     ]
-    for report in (PregnancyReport, SchoolDropoutReport, SchoolGradeReport, VisitReport):
+    for report in (PregnancyReport, SchoolDropoutReport, VisitReport):
         sources.append(select(report.residential_id).where(
             report.proposal_id.in_(proposal_ids),
             report.report_month == month,
@@ -102,7 +145,7 @@ def _coverage(db: Session, proposal_ids: list[int], month: int, year: int) -> di
     inactive = db.execute(
         select(Residential).where(
             Residential.is_active == False,  # noqa: E712
-            Residential.residential_id.in_(historical_ids),
+            or_(Residential.residential_id.in_(historical_ids), Residential.residential_id.in_(grade_sites)),
         ).order_by(Residential.code, Residential.name)
     ).scalars().all()
     has_unassigned = db.execute(
@@ -116,7 +159,7 @@ def _coverage(db: Session, proposal_ids: list[int], month: int, year: int) -> di
             {"residential_id": row.residential_id, "residential_name": row.name}
             for row in inactive
         ],
-        "has_unassigned_data": bool(has_unassigned),
+        "has_unassigned_data": has_unassigned or None in grade_sites,
     }
 
 
@@ -138,8 +181,8 @@ def build_full_monthly_report_data(
       existing report-builder contexts for all selected proposals, globally.
     * ``embarazo`` uses the existing summary restricted to records with
       workshops checked, for both its table and pregnancy-prevention chart.
-    * ``notas`` uses the same academic records as the standalone report,
-      with individual ages at the end of the month being reported.
+    * ``notas`` uses each site's latest report per proposal from August
+      through May, with ages at month-end. June and July carry a notice only.
     * ``residentials`` contains the active Residential model, its ID/name and
       existing no_duplicado, duplicado, bonafide, por_programa and hoja_cotejo
       contexts for that residential. Global totals must never be reconstructed
@@ -187,6 +230,18 @@ def build_full_monthly_report_data(
 
         common = dict(db=db, current_user=report_user, proposal_id=selected_ids,
                       month=month, year=year, employee_id=0)
+        if SCHOOL_YEAR_END_MONTH < month < SCHOOL_YEAR_START_MONTH:
+            # Keep the four pages without querying grades outside the reporting cycle.
+            notes = {"period_notice": "Fuera del período de notas", "residential_chart_rows": []}
+        else:
+            start_year = year if month >= SCHOOL_YEAR_START_MONTH else year - 1
+            school_start = date(start_year, SCHOOL_YEAR_START_MONTH, 1)
+            notes = reports._build_notes_context(
+                **common, individual_age_as_of=month_end,
+                selected_item_ids=_latest_grade_items(selected_ids, school_start, month_end),
+            )
+            notes["age_as_of"] = month_end
+            notes["school_year_start"] = school_start
         named = dict(common, authorized_name=authorized_name)
         contexts = {
             "no_duplicado": reports._build_no_duplicado_context(**named),
@@ -194,12 +249,11 @@ def build_full_monthly_report_data(
             "por_programa": reports._build_por_programa_context(**named),
             "embarazo": reports._build_pregnancy_summary_context(**common, workshops_only=True),
             "desercion": reports._build_school_dropout_summary_context(**common),
-            "notas": reports._build_notes_context(**common, individual_age_as_of=month_end),
+            "notas": notes,
             "visitas": reports._build_visits_context(**named),
             "adm": reports._build_adm_context(**named),
             "hoja_cotejo": reports._build_hoja_cotejo_context(**common),
         }
-        contexts["notas"]["age_as_of"] = month_end
         residential_models = db.execute(
             select(Residential).where(Residential.is_active == True)  # noqa: E712
             .order_by(Residential.code, Residential.name)
@@ -227,7 +281,8 @@ def build_full_monthly_report_data(
             )
             for proposal in proposals
         ]
-        coverage = _coverage(db, selected_ids, month, year)
+        grade_sites = {row["residential_id"] for row in notes["residential_chart_rows"]}
+        coverage = _coverage(db, selected_ids, month, year, grade_sites)
         supplemental = build_supplemental_data(
             db, report_user, selected_ids, month, year, residentials,
         )
