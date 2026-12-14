@@ -161,7 +161,7 @@ class FullMonthlyReportExtensionTests(unittest.TestCase):
         data = self.build()
         with patch.object(renderer, "_original", side_effect=lambda name, *_: _one_page("Reporte: " + name)):
             pdf = PdfReader(BytesIO(renderer.build_full_monthly_pdf(data, {})))
-        self.assertEqual(len(pdf.outline), 13)
+        self.assertEqual(len(pdf.outline), 14)
         starts = [pdf.get_destination_page_number(item) for item in pdf.outline]
         text = " ".join(" ".join(page.extract_text() for page in pdf.pages[starts[6]:starts[7]]).split())
         self.assertEqual(text.count("HOJA MENSUAL DE COTEJO"), 1)

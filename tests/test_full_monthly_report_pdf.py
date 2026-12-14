@@ -45,10 +45,22 @@ class FullMonthlyReportPdfTests(unittest.TestCase):
         stop = reader.get_destination_page_number(outlines[index + 1]) if index + 1 < len(outlines) else len(reader.pages)
         return "\n".join(page.extract_text() for page in reader.pages[start:stop])
 
-    def test_real_context_assembles_thirteen_sections_and_correct_page_navigation(self):
+    def test_real_context_assembles_fourteen_sections_and_correct_page_navigation(self):
         reader = self.build(narrative="Logros del mes de prueba.", authorized_name="Autorizado")
-        self.assertEqual(len(reader.outline), 13)
+        self.assertEqual(len(reader.outline), 14)
+        self.assertEqual([item.title for item in reader.outline[11:]], [
+            "XII. Informe de deserción escolar", "XIII. Informe de notas académicas", "XIV. Fotos",
+        ])
         destinations = [reader.get_destination_page_number(item) for item in reader.outline]
+        self.assertEqual(destinations[13] - destinations[12], 4)
+        notes = [page.extract_text() for page in reader.pages[destinations[12]:destinations[13]]]
+        self.assertIn("XIII. INFORME DE NOTAS ACADÉMICAS", " ".join(notes[0].split()))
+        self.assertIn("Promedio general", notes[1])
+        self.assertIn("Notas por residencial", notes[2])
+        self.assertIn("Notas por materia", notes[3])
+        for subject in ("Español", "Inglés", "Matemáticas", "Ciencias"):
+            self.assertIn(subject, notes[3])
+        self.assertIn("XIV. FOTOS", " ".join(reader.pages[destinations[13]].extract_text().split()))
         self.assertEqual(destinations, sorted(set(destinations)))
         self.assertGreater(destinations[0], 1)
         self.assertLess(destinations[-1], len(reader.pages))
@@ -156,7 +168,8 @@ class FullMonthlyReportPdfTests(unittest.TestCase):
     def test_empty_month_still_generates_a_complete_document_with_zero_metrics(self):
         self.data = self.fixture.build(month=8)
         reader = self.build()
-        self.assertEqual(len(reader.outline), 13)
+        self.assertEqual(len(reader.outline), 14)
+        self.assertIn("Sin notas registradas", self.section_text(reader, "XIII."))
         text = "\n".join(page.extract_text() for page in reader.pages)
         self.assertIn("0 participantes certificados", " ".join(text.split()))
         self.assertIn("total de 0 servicios", " ".join(text.split()))
@@ -171,7 +184,8 @@ class FullMonthlyReportPdfTests(unittest.TestCase):
                                 name=f"Residencial {identifier:02}", municipality="Ponce", is_active=True)
         self.data = self.fixture.build()
         reader = self.build()
-        self.assertEqual(len(reader.outline), 13)
+        self.assertEqual(len(reader.outline), 14)
+        self.assertIn("Residencial 30", self.section_text(reader, "XIII."))
         self.assertIn("Residencial 30", self.section_text(reader, "III."))
         visits = " ".join(self.section_text(reader, "IX.").split())
         self.assertIn("Residencial 30 0", visits)
@@ -309,7 +323,7 @@ class FullMonthlyReportPdfTests(unittest.TestCase):
             self.assertEqual(normalized.size, (80, 60))
         pdf_photo = renderer.validate_supplement_file(_one_page("SEGUNDA EVIDENCIA"), allow_image=True)
         reader = self.build(photos=[photo, pdf_photo])
-        text = self.section_text(reader, "XIII.")
+        text = self.section_text(reader, "XIV.")
         self.assertLess(text.index("Evidencia fotográfica 1"), text.index("SEGUNDA EVIDENCIA"))
         self.assertGreater(sum(len(page.images) for page in reader.pages), 0)
 

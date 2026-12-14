@@ -6,7 +6,7 @@ descargar el informe con sus complementos manuales. Los roles `user` y `viewer`
 no tienen acceso. Permite seleccionar una o varias propuestas, un mes y alcance global.
 El filtro de residencial de la navegación no cambia ese alcance explícito.
 Pantalla y PDF abren la preparación; allí se puede visualizar o descargar un
-único PDF con 13 secciones, índice, marcadores y numeración continua. Las
+único PDF con 14 secciones, índice, marcadores y numeración continua. Las
 portadas conservan el diseño institucional y no llevan un pie nuevo superpuesto;
 la carta mantiene su numeración romana. El índice identifica páginas físicas.
 El índice también indica dónde comienzan las hojas de cada residencial y las
@@ -15,11 +15,26 @@ tablas de horas y referidos, con la presentación del Word facilitado.
 ## Datos y complementos
 
 Los cálculos proceden de los constructores actuales de No Duplicado, Duplicado,
-Por Programa, Hoja de Cotejo, ADM, Visitas, Embarazo y Deserción. Las hojas
+Por Programa, Hoja de Cotejo, ADM, Visitas, Embarazo, Deserción y Notas. Las hojas
 individuales conservan sus plantillas. Las metas y acumulados de la hoja
 administrativa conservan su propuesta de origen, salvo la extensión 005/006
 seleccionada conjuntamente, que comparte un solo cotejo. El total global de personas
 no se obtiene sumando los residenciales ni los programas.
+
+La sección XIII de Notas académicas va después de Deserción escolar y antes
+de XIV. Fotos. Sus cuatro páginas son la portada, el promedio general con
+tabla de edades y espacio de firma, la distribución por residencial y las
+gráficas de Español, Inglés, Matemáticas y Ciencias. Se conserva este orden
+incluso en meses sin notas. El índice y los marcadores se calculan al generar el PDF.
+
+La consulta de Notas usa las propuestas, el mes y el año seleccionados.
+En el informe completo, la edad se calcula al último día de ese mes. Hay una
+fila por edad de 5 a 20 y, si corresponde, filas para menores de 5, mayores
+de 20 y participantes sin edad válida. El reporte individual conserva sus rangos.
+Especial y K pueden coincidir con un promedio sin sumar otra persona al total.
+Las gráficas general y por residencial usan promedios A, B, C, D y F. Cada
+materia usa sus propias notas registradas. El cero cuenta como F y un campo
+vacío queda fuera del cálculo de esa materia.
 
 La sección XI de prevención de embarazo incluye únicamente los registros con
 **Talleres** marcado dentro del mes y las propuestas seleccionadas. La columna
@@ -245,7 +260,7 @@ base de datos.
 1. Con admin, seleccionar julio de 2026 y la propuesta de ese período. Abrir
    Pantalla y generar la vista previa. Comparar los totales con los reportes
    actuales usando el mismo mes y propuestas, no con el Excel histórico.
-2. Confirmar 13 secciones, índice correcto, hojas legibles y descarga de un PDF.
+2. Confirmar 14 secciones, índice correcto, hojas legibles y descarga de un PDF.
 3. Completar una meta, dejar otra vacía y otra en cero; revisar su presentación.
    Incorporar plazas y fotos; guardar/cargar un borrador y volver a adjuntar.
 4. Probar dos propuestas y un mes sin datos. Las personas compartidas se cuentan

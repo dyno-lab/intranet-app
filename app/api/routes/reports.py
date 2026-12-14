@@ -2381,6 +2381,8 @@ def _build_notes_context(
     period_type: str = "monthly",
     start_date: date | str | None = None,
     end_date: date | str | None = None,
+    *,
+    individual_age_as_of: date | None = None,
 ):
     period = _build_period_filter(period_type, month, year, start_date, end_date)
     base_context = _base_reports_context(db, current_user, MONTH_OPTIONS)
@@ -2392,6 +2394,10 @@ def _build_notes_context(
     employee_id = scope["employee_id"]
     rows = []
     age_labels = ["0–5 años", "6–7 años", "8 - 10 años", "11 - 15 años", "16 - 21 años"]
+    if individual_age_as_of is not None:
+        # The monthly form has one line per age. Keep exceptions visible so
+        # its total still reconciles with the charts and the residentials.
+        age_labels = [str(age) for age in range(5, 21)]
     note_letters = ["A", "B", "C", "D", "F"]
     table_rows = {label: {letter: 0 for letter in note_letters} | {"Especial": 0, "K": 0, "TOTAL": 0} for label in age_labels}
     residential_chart_rows = []
@@ -2459,7 +2465,7 @@ def _build_notes_context(
                 "residential_id": report.residential_id,
                 "residential_name": residential_label,
                 "participant_id": participant.participant_id,
-                "age": _calc_age(participant.fecha_nacimiento),
+                "age": _calc_age(participant.fecha_nacimiento, as_of=individual_age_as_of),
                 "grade_level": _normalize_text(item.grade_level).upper(),
                 "is_content_room": bool(item.is_content_room),
                 "average_grade": float(item.average_grade) if item.average_grade is not None else None,
@@ -2474,7 +2480,20 @@ def _build_notes_context(
 
         residential_summary: dict[int | str, dict] = {}
         for snapshot in participant_snapshots.values():
-            age_label = _notes_age_bucket(snapshot["age"])
+            age = snapshot["age"]
+            if individual_age_as_of is None:
+                age_label = _notes_age_bucket(age)
+            else:
+                if age is None or age < 0:
+                    age_label = "Sin edad"
+                elif age < 5:
+                    age_label = "< 5"
+                elif age > 20:
+                    age_label = "21+"
+                else:
+                    age_label = str(age)
+                if age_label not in table_rows:
+                    table_rows[age_label] = dict.fromkeys(total_row, 0)
             if age_label:
                 letter = _grade_letter_from_average(snapshot["average_grade"])
                 if letter in note_letters:
@@ -2523,6 +2542,8 @@ def _build_notes_context(
                 key=lambda item: item["residential_name"],
             )
         ]
+        if individual_age_as_of is not None:
+            age_labels = [label for label in ("< 5", *age_labels, "21+", "Sin edad") if label in table_rows]
         rows = [{"age_label": label, **table_rows[label]} for label in age_labels]
 
     general_chart_segments = _build_percentage_breakdown(

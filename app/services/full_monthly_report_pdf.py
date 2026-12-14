@@ -29,6 +29,7 @@ from app.services import full_monthly_report_charts as charts
 from app.services import full_monthly_report_tables as institutional_tables
 from app.services.full_monthly_report_checklist import checklist_pdf
 from app.services.full_monthly_report_visits import visits_summary_pdf
+from app.services.full_monthly_report_notes import notes_pdf
 from app.services.full_monthly_report_frontmatter import SECTION_TITLES, cover_pdf, section_cover_pdf, letter_pdf, contents_pdf
 
 STATIC = Path(__file__).resolve().parents[1] / "static" / "img"
@@ -317,11 +318,12 @@ def build_full_monthly_pdf(data: dict, supplements: dict) -> bytes:
     section(10, [_original("embarazo", data["embarazo"], authorized),
         charts.pregnancy_pdf(pregnancy["pregnancy_cases"], pregnancy["non_pregnant"], data["period_label"])])
     section(11, [_original("desercion_escolar", data["desercion"], authorized)])
+    section(12, [notes_pdf(data)])
     photos = supplements.get("photos", [])
-    parts = [_pages(SECTIONS[12], [_text("Evidencia fotográfica incorporada por el administrador." if photos else "Pendiente de completar. No se adjuntaron fotografías para este informe.")], data)]
+    parts = [_pages(SECTIONS[13], [_text("Evidencia fotográfica incorporada por el administrador." if photos else "Pendiente de completar. No se adjuntaron fotografías para este informe.")], data)]
     for index, item in enumerate(photos, 1):
         parts.append(item["content"] if item["kind"] == "pdf" else _image_page(item["content"], f"Evidencia fotográfica {index}", data))
-    section(12, parts)
+    section(13, parts)
 
     cover = cover_pdf(data, supplements)
     presentation_letter = letter_pdf(data, supplements)

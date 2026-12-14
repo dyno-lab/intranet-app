@@ -14,11 +14,11 @@ AGE_BUCKETS = [
 ]
 
 
-def calc_age(dob):
+def calc_age(dob, *, as_of: date | None = None):
     if not dob:
         return None
-    today = date.today()
-    return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+    reference = as_of or date.today()
+    return reference.year - dob.year - ((reference.month, reference.day) < (dob.month, dob.day))
 
 
 def normalize_text(value: str | None) -> str:

@@ -138,6 +138,8 @@ def build_full_monthly_report_data(
       existing report-builder contexts for all selected proposals, globally.
     * ``embarazo`` uses the existing summary restricted to records with
       workshops checked, for both its table and pregnancy-prevention chart.
+    * ``notas`` uses the same academic records as the standalone report,
+      with individual ages at the end of the month being reported.
     * ``residentials`` contains the active Residential model, its ID/name and
       existing no_duplicado, duplicado, bonafide, por_programa and hoja_cotejo
       contexts for that residential. Global totals must never be reconstructed
@@ -166,7 +168,7 @@ def build_full_monthly_report_data(
     if not selected_ids:
         raise HTTPException(status_code=422, detail="Selecciona al menos una propuesta.")
     try:
-        date(year, month, 1)
+        month_end = date(year, month, monthrange(year, month)[1])
     except (TypeError, ValueError):
         raise HTTPException(status_code=422, detail="Selecciona un mes y año válidos.")
 
@@ -192,10 +194,12 @@ def build_full_monthly_report_data(
             "por_programa": reports._build_por_programa_context(**named),
             "embarazo": reports._build_pregnancy_summary_context(**common, workshops_only=True),
             "desercion": reports._build_school_dropout_summary_context(**common),
+            "notas": reports._build_notes_context(**common, individual_age_as_of=month_end),
             "visitas": reports._build_visits_context(**named),
             "adm": reports._build_adm_context(**named),
             "hoja_cotejo": reports._build_hoja_cotejo_context(**common),
         }
+        contexts["notas"]["age_as_of"] = month_end
         residential_models = db.execute(
             select(Residential).where(Residential.is_active == True)  # noqa: E712
             .order_by(Residential.code, Residential.name)

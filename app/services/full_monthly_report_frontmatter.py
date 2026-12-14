@@ -43,7 +43,8 @@ SECTION_TITLES = (
     "X. Participantes propuestos vs participantes atendidos",
     "XI. Informe prevención de embarazos",
     "XII. Informe de deserción escolar",
-    "XIII. Fotos",
+    "XIII. Informe de notas académicas",
+    "XIV. Fotos",
 )
 
 
