@@ -79,7 +79,7 @@ def _overview(c, data):
     _heading(c, data, "Promedio general de los participantes")
     total = notes["total_row"]["TOTAL"]
     count = sum(notes["pie_values"])
-    _text(c, MARGIN, 669, f"Gráfica 8   ·   {total:,} participantes   /   {count:,} con promedio de A a F", color=MUTED)
+    _text(c, MARGIN, 669, f"{total:,} participantes   /   {count:,} con promedio de A a F", color=MUTED)
     _pie(c, notes["general_chart_segments"], (169, 578), (111, 62))
     _legend(c, notes["general_chart_segments"], 314, 643, 262, 22)
     _text(c, MARGIN, 471, "Distribución por edad", 13, color=INK, bold=True)
@@ -124,7 +124,7 @@ def _sites(data):
 def _residentials(c, data):
     _heading(c, data, "Notas por residencial", landscape(letter))
     notes = data["notas"]
-    _text(c, MARGIN, 489, "Gráfica 9   ·   Porcentaje de cada nota entre los participantes con promedio registrado", color=MUTED)
+    _text(c, MARGIN, 489, "Porcentaje de cada nota entre los participantes con promedio registrado", color=MUTED)
     letters = notes["pie_labels"]
     for i, label in enumerate(letters):
         _fill(c, 573 + i * 39, 487, 10, 10, charts.PIE_COLORS[i])
@@ -183,7 +183,6 @@ def _subjects(c, data):
         top = 645 - (index // 2) * 310
         _fill(c, x, top - 26, 262, 26, INK)
         _text(c, x + 10, top - 17, card["subject_name"], 12, bold=True, color=colors.white)
-        _text(c, x + 252, top - 17, f"Gráfica {10 + index}", 9, align="right", color=colors.white)
         _text(c, x + 131, top - 43, f'{sum(card["counts"].values()):,} notas registradas', 10,
               color=MUTED, align="center")
         _pie(c, card["segments"], (x + 131, top - 97), (83, 43))

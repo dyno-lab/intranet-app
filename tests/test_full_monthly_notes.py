@@ -93,6 +93,10 @@ class MonthlyNotesTests(unittest.TestCase):
         for page in pages:
             self.assertIn("Julio 2026", page.extract_text())
         general, sites, subjects = [" ".join(p.extract_text().split()) for p in pages]
+        for text in (general, sites, subjects):
+            self.assertNotRegex(text, r"Gráfica\s+\d+")
+        self.assertIn("3 participantes / 2 con promedio de A a F", general)
+        self.assertIn("Porcentaje de cada nota", sites)
         self.assertIn("31/07/2026", general)
         self.assertIn("Firma", general)
         self.assertIn("Residencial 1", sites)
