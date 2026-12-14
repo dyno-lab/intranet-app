@@ -93,6 +93,30 @@ class ParticipantExcelTests(unittest.TestCase):
         self.assertEqual([profile.cell(r, 5).value for r in range(39, 47)], [2] * 7 + [1])
         self.assertEqual(len(profile._charts), 3)
 
+    def test_excel_uses_named_legends_and_labels_only_the_bar_values(self):
+        _, profile = self.export()
+        gender, sites, ages = profile._charts
+        for chart, title in ((gender, "Participantes por género"),
+                             (sites, "Participantes por residencial"),
+                             (ages, "Participantes por edad")):
+            with self.subTest(title=title):
+                series = chart.series[0]
+                self.assertIsNotNone(series.title)
+                self.assertEqual(series.title.v, title)
+                self.assertEqual(chart.legend.position, "b")
+                self.assertIs(chart.legend.overlay, False)
+                self.assertIs(chart.varyColors, chart is gender)
+                if chart is gender:
+                    self.assertEqual([p.v for p in series.cat.strRef.strCache.pt],
+                                     ["Femenino", "Masculino", "Sin dato"])
+                    continue
+                self.assertIs(chart.x_axis.delete, False)
+                self.assertEqual(chart.x_axis.tickLblPos, "low")
+                self.assertIs(chart.dataLabels.showVal, True)
+                # Omitted flags can default to True when desktop Excel opens the file.
+                for flag in ("showSerName", "showCatName", "showLegendKey", "showPercent", "showBubbleSize"):
+                    self.assertIs(getattr(chart.dataLabels, flag), False, flag)
+
     def test_age_site_and_expediente_filters_narrow_both_sheets(self):
         detail, profile = self.export(age_range="8_10", residential_id=1)
         self.assertEqual([row[7] for row in list(detail.values)[1:]], [8, 10])

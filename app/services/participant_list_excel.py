@@ -11,7 +11,7 @@ from openpyxl.cell.cell import ILLEGAL_CHARACTERS_RE
 from openpyxl.chart import BarChart, DoughnutChart, Reference
 from openpyxl.chart.data_source import AxDataSource, NumData, NumVal, StrData, StrRef, StrVal
 from openpyxl.chart.label import DataLabelList
-from openpyxl.chart.series import DataPoint
+from openpyxl.chart.series import DataPoint, SeriesLabel
 from openpyxl.drawing.spreadsheet_drawing import AnchorMarker, TwoCellAnchor
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
@@ -82,12 +82,15 @@ def _heading(sheet, address, title):
     _block(sheet, address, "  " + title, fill=NAVY, color=WHITE, align="left", bold=True, size=11)
 
 
-def _chart(sheet, chart, start, end, label_col, count_col, first, last):
+def _chart(sheet, chart, start, end, label_col, count_col, first, last, title):
     # Cache the plotted cells too, so previews can show the chart before Excel opens it.
     values = Reference(sheet, min_col=count_col, min_row=first, max_row=last)
     labels = Reference(sheet, min_col=label_col, min_row=first, max_row=last)
     chart.add_data(values)
     series = chart.series[0]
+    series.title = SeriesLabel(v=title)
+    chart.legend.position = "b"
+    chart.legend.overlay = False
     names = [StrVal(idx=i, v=sheet.cell(row, label_col).value) for i, row in enumerate(range(first, last + 1))]
     counts = [NumVal(idx=i, v=sheet.cell(row, count_col).value) for i, row in enumerate(range(first, last + 1))]
     series.cat = AxDataSource(strRef=StrRef(f=str(labels), strCache=StrData(ptCount=len(names), pt=names)))
@@ -99,18 +102,29 @@ def _chart(sheet, chart, start, end, label_col, count_col, first, last):
     sheet.add_chart(chart)
 
 
-def _bars(sheet, start, end, count_col, first, last, color, horizontal=False):
+def _bars(sheet, start, end, count_col, first, last, color, title, horizontal=False):
     chart = BarChart()
     chart.type = "bar" if horizontal else "col"
-    chart.legend = None
+    chart.varyColors = False
+    chart.x_axis.delete = False
+    chart.x_axis.axPos = "l" if horizontal else "b"
+    chart.x_axis.tickLblPos = "low"
+    chart.y_axis.delete = False
+    chart.y_axis.axPos = "b" if horizontal else "l"
+    chart.y_axis.tickLblPos = "nextTo"
+    chart.y_axis.majorGridlines = None
     chart.y_axis.scaling.min = 0
     chart.y_axis.numFmt = "0"
     chart.x_axis.tickLblSkip = 1
     if horizontal:
         chart.x_axis.scaling.orientation = "maxMin"
         chart.y_axis.crosses = "max"
-    chart.dataLabels = DataLabelList(showVal=True, dLblPos="outEnd")
-    _chart(sheet, chart, start, end, 2, count_col, first, last)
+    # Desktop Excel can repeat the series, category and key on every bar if omitted.
+    chart.dataLabels = DataLabelList(
+        showVal=True, dLblPos="outEnd", showSerName=False, showCatName=False,
+        showLegendKey=False, showPercent=False, showBubbleSize=False,
+    )
+    _chart(sheet, chart, start, end, 2, count_col, first, last, title)
     chart.series[0].graphicalProperties.solidFill = color
     chart.series[0].graphicalProperties.line.noFill = True
 
@@ -126,8 +140,8 @@ def _gender_panel(sheet, total):
         _block(sheet, f"T{row}", amount, fill=fill, bold=True)
         _block(sheet, f"U{row}:V{row}", amount / total.count, fill=fill, number_format="0.0%")
     chart = DoughnutChart(holeSize=54)
-    chart.legend.position = "b"
-    _chart(sheet, chart, (13, 9), (17, 18), 18, 20, 12, 14)
+    chart.varyColors = True
+    _chart(sheet, chart, (13, 9), (17, 18), 18, 20, 12, 14, "Participantes por género")
     for index, color in enumerate(("156281", "ED7735", "8194A4")):
         point = DataPoint(idx=index)
         point.graphicalProperties.solidFill = color
@@ -155,7 +169,8 @@ def _residential_panel(sheet, groups, total):
                    align="left" if i == 0 else "center", color=TEAL if i == 1 else NAVY,
                    number_format="0.0%" if i == 2 else None)
     last = header + len(groups)
-    _bars(sheet, (2, 21), (22, header - 2), 6, header + 1, last, TEAL, horizontal)
+    _bars(sheet, (2, 21), (22, header - 2), 6, header + 1, last, TEAL,
+          "Participantes por residencial", horizontal=horizontal)
     _block(sheet, f"B{last + 2}:V{last + 2}", "¹ Participantes sin género válido registrado.",
            color=MUTED, size=9, align="left")
     return last + 3
@@ -187,7 +202,7 @@ def _age_panel(sheet, first, ranges, ages, total):
         _block(sheet, f"B{row}:D{row}", label, fill=fill, bold=label == "Total")
         _block(sheet, f"E{row}:G{row}", amount, fill=fill, bold=True, color=TEAL)
         _block(sheet, f"H{row}:K{row}", amount / total, fill=fill, number_format="0.0%")
-    _bars(sheet, (2, 9), (11, 18), 5, first + 2, first + 1 + len(groups), BLUE)
+    _bars(sheet, (2, 9), (11, 18), 5, first + 2, first + 1 + len(groups), BLUE, "Participantes por edad")
 
 
 def _profile(sheet, by_site, total, ranges, ages, exported_on):
