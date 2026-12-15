@@ -8,33 +8,87 @@
 .faro-checks legend {
   float: none;
   color: #133956;
-  font-size: 1rem;
-  font-weight: 750;
+  font-size: .9rem;
+  font-weight: 800;
   margin: 0 0 .45rem;
 }
-.faro-checks .institutional-report-proposal-options {
+.faro-dropdown { position: relative; min-width: 0; }
+.faro-dropdown summary {
+  display: block;
+  list-style: none;
+  cursor: pointer;
+}
+.faro-dropdown summary::-webkit-details-marker { display: none; }
+.faro-dropdown summary span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sp-filters .faro-dropdown summary {
+  position: relative;
+  min-height: 48px;
+  padding: .75rem 2.25rem .75rem .9rem;
+  border: 1px solid #cfdce7;
+  border-radius: 12px;
+  color: var(--institutional-ink);
+  background: #fff;
+  font-size: .9rem;
+}
+.sp-filters .faro-dropdown summary::after {
+  content: "";
+  position: absolute;
+  top: 42%;
+  right: 1rem;
+  width: .48rem;
+  height: .48rem;
+  border: solid #61788b;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.faro-dropdown[open] > summary, .faro-dropdown summary:focus-visible {
+  border-color: #2a9d8f;
+  outline: 3px solid #2a9d8f29;
+  outline-offset: 1px;
+}
+.faro-dropdown-panel {
+  position: absolute;
+  z-index: 1050;
+  inset: calc(100% + 4px) 0 auto;
+  padding: .5rem;
+  background: white;
+  border: 1px solid #cfdce7;
+  border-radius: 12px;
+  box-shadow: 0 10px 26px #0d3b6624;
+}
+#faro-data-quality .report-proposals__menu { max-height: none; }
+#faro-data-quality .report-proposals__items,
+.faro-checks .faro-dropdown-panel .institutional-report-proposal-options {
   display: grid;
-  gap: .45rem;
-  max-height: 6.2rem;
-  overflow: auto;
-  padding: .15rem .4rem .15rem 0;
+  gap: .1rem;
+  max-height: min(15rem, 38vh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0;
 }
 .faro-checks .institutional-report-check {
   display: flex;
   align-items: center;
   gap: .55rem;
   margin: 0;
+  padding: .55rem .45rem;
   color: #526980;
+  font-size: .9rem;
   line-height: 1.35;
   font-weight: 600;
   cursor: pointer;
   overflow-wrap: anywhere;
+  border-radius: 6px;
 }
-.faro-checks .institutional-report-check[hidden] { display: none !important; }
+.faro-checks [hidden] { display: none !important; }
 .faro-checks .faro-all {
-  padding: 0 0 .45rem;
-  margin-bottom: .3rem !important;
   border-bottom: 1px solid #dce8ee;
+  border-radius: 0;
 }
 .faro-checks .institutional-report-check input {
   flex: 0 0 1rem;
@@ -43,4 +97,24 @@
   margin: 0;
   accent-color: #0f7b74;
 }
-.faro-checks .institutional-report-check:focus-within { outline: 2px solid #227473; outline-offset: -2px; }
+.faro-checks .institutional-report-check:hover,
+.faro-checks .institutional-report-check:focus-within { background: #eef8f6; }
+.faro-done {
+  display: block;
+  width: 100%;
+  border: 0;
+  margin-top: .4rem;
+  border-radius: 8px;
+  padding: .5rem;
+  background: #e5f4f2;
+  color: #096961;
+  font: inherit;
+  font-size: .9rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.faro-done:hover, .faro-done:focus-visible { background: #cdeae6; }
+@media (max-width: 580px) {
+  #faro-data-quality .report-proposals__menu,
+  .faro-dropdown-panel { position: static; margin-top: .35rem; }
+}

@@ -429,6 +429,11 @@ class DataValidationRoutes(unittest.TestCase):
         months = re.search(r'<select[^>]+name="months"[^>]*>.*?</select>', response.text, re.S)[0]
         self.assertIn('multiple', months)
         self.assertIn('data-report-multiselect', months)
+        self.assertIn('data-report-done="Listo"', months)
+        dropdowns = re.findall(r'<details class="faro-dropdown"([^>]*)>', response.text)
+        self.assertEqual(len(dropdowns), 2)
+        self.assertFalse(any('open' in attrs for attrs in dropdowns))
+        self.assertEqual(response.text.count('class="faro-done"'), 2)
         self.assertRegex(months, r'<option value="9" selected>Septiembre</option>')
         self.assertRegex(months, r'<option value="10" selected>Octubre</option>')
         self.assertNotIn('<details class="dq-months"', response.text)

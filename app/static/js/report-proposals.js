@@ -63,7 +63,24 @@
       if (event.key === 'Escape') { close(); button.focus(); }
       if (event.key === 'ArrowDown' && event.target === button) { event.preventDefault(); open(); all.focus(); }
     });
-    wrapper.addEventListener('focusout', event => { if (!wrapper.contains(event.relatedTarget)) close(); });
+    // Clicking a label can briefly move focus to the document before its checkbox.
+    // The outside click handler below covers clicks on non-focusable elements.
+    wrapper.addEventListener('focusout', event => {
+      if (event.relatedTarget && !wrapper.contains(event.relatedTarget)) close();
+    });
+    if (select.dataset.reportDone) {
+      const items = document.createElement('div');
+      items.className = 'report-proposals__items';
+      items.append(...menu.children);
+      const done = document.createElement('button');
+      done.type = 'button';
+      done.className = 'faro-done';
+      done.textContent = select.dataset.reportDone;
+      done.addEventListener('click', () => { close(); button.focus(); });
+      menu.append(items, done);
+      select.form?.addEventListener('submit', close);
+      window.addEventListener('pageshow', () => { close(); sync(); });
+    }
     document.addEventListener('click', event => { if (!wrapper.contains(event.target)) close(); });
     select.addEventListener('change', sync);
     select.addEventListener('invalid', event => {

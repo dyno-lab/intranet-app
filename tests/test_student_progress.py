@@ -183,6 +183,8 @@ class StudentProgressTests(unittest.TestCase):
         summary = self.page(**params)
         self.assertIn('type="checkbox" name="proposal_id"', summary.text)
         self.assertIn('type="checkbox" name="residential_id"', summary.text)
+        self.assertEqual(summary.text.count('<details class="faro-dropdown" name="faro-report-filters">'), 2)
+        self.assertEqual(summary.text.count('class="faro-done"'), 2)
         self.assertEqual(len(summary.context["students"]), 4)
         student = self.page(**params, participant_id=2)
         back = student.context["list_url"]

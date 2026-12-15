@@ -1,22 +1,31 @@
 {% macro checks(name, title, choices, selection) %}
 <fieldset class="faro-checks institutional-report-filter" data-check-group>
-  <legend>{{ title }}</legend>
+  <legend id="label-{{ name }}">{{ title }}</legend>
   {% if choices %}
+  {% set all_label = 'Todos los residenciales' if name == 'residential_id' else 'Todas las propuestas' %}
   <input type="hidden" name="required_group" value="{{ name }}">
-  {% if choices|length > 1 %}
-  <label class="institutional-report-check faro-all" hidden>
-    <input type="checkbox" data-check-all>
-    <span>{{ 'Todos los residenciales' if name == 'residential_id' else 'Todas las propuestas' }}</span>
-  </label>
-  {% endif %}
-  <div class="institutional-report-proposal-options">
-    {% for key, label in choices %}
-    <label class="institutional-report-check">
-      <input type="checkbox" name="{{ name }}" value="{{ key }}" {% if not selection or key in selection %}checked{% endif %}>
-      <span>{{ label }}</span>
-    </label>
-    {% endfor %}
-  </div>
+  <details class="faro-dropdown" name="faro-report-filters">
+    <summary class="form-select" aria-labelledby="label-{{ name }} value-{{ name }}">
+      <span id="value-{{ name }}" data-check-value>{{ title }}</span>
+    </summary>
+    <div class="faro-dropdown-panel">
+      {% if choices|length > 1 %}
+      <label class="institutional-report-check faro-all" hidden>
+        <input type="checkbox" data-check-all>
+        <span>{{ all_label }}</span>
+      </label>
+      {% endif %}
+      <div class="institutional-report-proposal-options">
+        {% for key, label in choices %}
+        <label class="institutional-report-check">
+          <input type="checkbox" name="{{ name }}" value="{{ key }}" {% if not selection or key in selection %}checked{% endif %}>
+          <span>{{ label }}</span>
+        </label>
+        {% endfor %}
+      </div>
+      <button type="button" class="faro-done" hidden>Listo</button>
+    </div>
+  </details>
   {% else %}
   <small>Sin opciones disponibles</small>
   {% endif %}

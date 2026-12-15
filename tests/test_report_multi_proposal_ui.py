@@ -84,7 +84,7 @@ class ReportMultiProposalTemplateTests(unittest.TestCase):
         self.env = Environment(loader=FileSystemLoader(TEMPLATE_ROOT), undefined=ChainableUndefined)
 
     def test_every_existing_proposal_selector_preserves_multiple_and_legacy_selection(self):
-        templates_checked = 0
+        templates_checked = set()
         for path in (TEMPLATE_ROOT / "ui" / "reports").glob("*.html"):
             source = path.read_text(encoding="utf-8")
             select = re.search(r'<select[^>]*name="proposal_id"[^>]*>.*?</select>', source, re.S)
@@ -102,8 +102,12 @@ class ReportMultiProposalTemplateTests(unittest.TestCase):
                     parsed.feed(html)
                     self.assertTrue(parsed.multiple)
                     self.assertEqual(parsed.selected, ["1", "2"] if multiple else ["1"])
-            templates_checked += 1
-        self.assertEqual(templates_checked, 14)
+            templates_checked.add(path.stem)
+        self.assertEqual(templates_checked, {
+            "adm", "bonafide", "certificacion", "cursos", "desercion_escolar",
+            "duplicado", "embarazo", "hoja_cotejo", "index", "no_duplicado",
+            "notas", "por_programa", "productividad", "vca", "visitas",
+        })
 
     def test_existing_visits_output_actions_and_single_proposal_referral_writes(self):
         expected_actions = ["/ui/reports/visitas", "/ui/reports/visitas/pdf/download", "/ui/reports/visitas/excel", "/ui/reports/visitas/pdf"]
