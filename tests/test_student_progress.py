@@ -1,0 +1,214 @@
+import unittest
+from datetime import date
+from decimal import Decimal
+
+import os
+from types import SimpleNamespace
+from unittest.mock import patch
+
+from fastapi import Depends, FastAPI, Request
+from fastapi.testclient import TestClient
+from sqlalchemy import Column, MetaData, Table, create_engine
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+from starlette.middleware.sessions import SessionMiddleware
+
+os.environ.setdefault("DB_SERVER", "test-server")
+os.environ.setdefault("DB_NAME", "test-db")
+os.environ.setdefault("DB_USER", "test-user")
+os.environ.setdefault("DB_PASSWORD", "test-password")
+os.environ.setdefault("SESSION_SECRET", "test-session-secret-at-least-32-characters")
+
+from app.api.routes import student_progress as routes
+from app.core.residential_scope import require_faro_access
+from app.models.user_residential import UserResidential
+from app.services import student_progress as progress
+
+
+class ProgressRulesTests(unittest.TestCase):
+    def test_school_year_and_summer(self):
+        self.assertEqual(progress.school_year(2026, 8), 2026)
+        self.assertEqual(progress.school_year(2027, 5), 2026)
+        self.assertIsNone(progress.school_year(2027, 6))
+        self.assertIsNone(progress.school_year(2027, 7))
+        self.assertEqual(progress.default_year(date(2027, 7, 2)), 2026)
+        self.assertEqual(progress.default_year(date(2027, 8, 1)), 2027)
+
+    def test_real_values_only_and_recent_decline(self):
+        result = progress.comparison([Decimal("0"), None, Decimal("85.25"), Decimal("83")])
+        self.assertEqual(result["change"], 83)
+        self.assertEqual(result["recent"], Decimal("-2.25"))
+        self.assertIsNone(progress.comparison([None, 85, None])["change"])
+        self.assertIsNone(progress.comparison([None])["last"])
+        self.assertEqual(progress.comparison([73, None, 73])["trend"], "flat")
+
+
+class StudentProgressTests(unittest.TestCase):
+    def setUp(self):
+        self.engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+        self.addCleanup(self.engine.dispose)
+        metadata = MetaData()
+        models = (progress.Proposal, progress.Residential, progress.Report, progress.Item,
+                  progress.Participant, progress.Snapshot, progress.Person, UserResidential)
+        tables = {model.__tablename__: Table(model.__tablename__, metadata, *[
+            Column(column.name, column.type, primary_key=column.primary_key)
+            for column in model.__table__.columns]) for model in models}
+        metadata.create_all(self.engine)
+        progress.SchoolOutcome.__table__.create(self.engine)
+        with self.engine.begin() as conn:
+            conn.execute(tables["proposals"].insert(), [
+                dict(proposal_id=i, name=f"Propuesta {i}", is_active=True) for i in (1, 2)])
+            conn.execute(tables["residentials"].insert(), [
+                dict(residential_id=i, name=f"Residencial {i}", is_active=True) for i in (1, 2)])
+            conn.execute(tables["user_residentials"].insert(), dict(
+                user_id=90, residential_id=1, is_active=True))
+            conn.execute(tables["participants"].insert(), [
+                dict(participant_id=i, nombre=name, apellido_paterno="Prueba", expediente_num=f"FE-DEMO-{i}",
+                     residential_id=site) for i, name, site in ((1, "Camila", 1), (2, "Diego", 2),
+                                                               (3, "Luz", 2), (4, "Elena", 1))])
+            conn.execute(tables["persons"].insert(), dict(person_id=3, legacy_participant_id=3))
+            conn.execute(tables["proposal_participants"].insert(), dict(
+                proposal_id=1, person_id=3, residential_id=1, nombre="Luz", apellido_paterno="Anterior",
+                expediente_num="FE-HIST-1", valid_until=date(2026, 2, 1)))
+            conn.execute(tables["school_grade_reports"].insert(), [
+                dict(report_id=i, proposal_id=p, residential_id=r, report_year=y, report_month=m)
+                for i, p, r, y, m in ((1, 1, 1, 2025, 8), (2, 1, 1, 2025, 12), (3, 1, 1, 2026, 5),
+                                      (4, 2, 2, 2026, 5), (5, 2, 1, 2026, 6), (6, 2, 1, 2026, 10),
+                                      (7, 2, 1, 2027, 4), (8, 2, 1, 2025, 12))])
+            conn.execute(tables["school_grade_report_items"].insert(), [
+                dict(report_item_id=i, report_id=rid, participant_id=pid, grade_level=grade,
+                     average_grade=score, math_grade=score, elective_1_grade=elective)
+                for i, (rid, pid, grade, score, elective) in enumerate((
+                    (1, 1, "5", 70, 99), (2, 1, "5", 80, None), (3, 1, "5", 77, 83),
+                    (4, 2, "12", 90, None), (5, 1, "5", 100, None), (6, 1, "6", 82, 75),
+                    (7, 1, "6", 12, 15), (1, 3, "4", 85, None), (4, 3, "5", 83, None),
+                    (3, 4, "EE", None, None), (8, 1, "5", 82, None)), 1)])
+        self.user = SimpleNamespace(role="user", user_id=90, username="pruebas")
+        app = FastAPI()
+        app.add_middleware(SessionMiddleware, secret_key="faro-progress-test")
+        app.include_router(routes.router, prefix="/ui/reports", dependencies=[Depends(require_faro_access)])
+
+        def db():
+            with Session(self.engine) as session:
+                yield session
+
+        app.dependency_overrides[routes.get_db] = db
+        for mock in [patch("app.core.residential_scope._FARO_PERMISSION_DEPENDENCY", return_value=self.user),
+                     patch.object(routes, "local_today", return_value=date(2026, 12, 15))]:
+            mock.start()
+            self.addCleanup(mock.stop)
+
+        @app.get("/test/site")
+        def active(request: Request):
+            request.session["active_residential_id"] = 1
+
+        self.client = TestClient(app)
+        self.addCleanup(self.client.close)
+
+    def page(self, **params):
+        response = self.client.get(routes.PATH, params={"year": 2025, **params})
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertIn("no-store", response.headers["cache-control"])
+        return response
+
+    def test_residential_restricted_in_query_and_history(self):
+        response = self.page(subject="math_grade", proposal_id="", residential_id="")
+        self.assertIn("Camila Prueba", response.text)
+        self.assertIn("logo-faro-esperanza.png", response.text)
+        self.assertNotIn("Diego", response.text)
+        self.assertNotIn("Residencial 2", response.text)
+        self.assertEqual(self.client.get(routes.PATH + "?residential_id=2").status_code, 403)
+        self.assertEqual(self.client.get(routes.PATH + "?year=2025&participant_id=2").status_code, 404)
+        past = self.page(participant_id=3)
+        self.assertIn("FE-HIST-1", past.text)
+        self.assertNotIn("FE-DEMO-3", past.text)
+        self.assertEqual(past.context["student"]["metric"]["last"], 85)
+
+    def test_academic_history_actual_months_and_overlapping_proposals(self):
+        ctx = self.page(participant_id=1, subject="math_grade").context
+        self.assertEqual([row["grade"] for row in ctx["history"]], ["5", "6"])
+        self.assertEqual(ctx["student"]["months"], [8, 12, 5])
+        self.assertEqual(ctx["student"]["metric"]["marks"], [70, 82, 77])
+        self.assertEqual(ctx["student"]["metric"]["change"], 7)
+        self.assertEqual(ctx["student"]["metric"]["recent"], -5)
+        self.assertEqual(ctx["student"]["status"], "pending")
+        self.assertEqual(ctx["history"][1]["metric"]["marks"], [82])
+        self.assertEqual(ctx["history"][1]["status"], "open")
+        self.assertEqual(self.page(participant_id=1, proposal_id=1).context["student"]["metric"]["recent"], -3)
+        self.assertEqual(self.page(participant_id=1, subject="elective_1_grade").context["student"]["metric"]["change"], -16)
+        self.assertIn("Sin notas registradas", self.page(participant_id=4).text)
+
+    def test_supervision_counts_once_and_honors_active_site(self):
+        self.user.role = "supervisor"
+        ctx = self.page().context
+        self.assertIsNone(ctx["student"])
+        self.assertEqual(len(ctx["students"]), 4)
+        self.assertEqual({r["id"] for r in ctx["groups"][2]}, {2, 3})
+        self.assertEqual(ctx["distribution"][-1][-1], 4)
+        self.assertEqual(self.page(participant_id=3).context["student"]["metric"]["change"], -2)
+        self.assertEqual(len(self.page(residential_id=1).context["students"]), 3)
+        self.client.get("/test/site")
+        self.assertEqual(self.client.get(routes.PATH + "?residential_id=2").status_code, 403)
+
+    def test_viewer_denied_and_invalid_filters(self):
+        self.user.role = "viewer"
+        self.assertEqual(self.client.get(routes.PATH).status_code, 403)
+        self.user.role = "admin"
+        for value in ("subject=nombre", "year=2029", "proposal_id=99", "residential_id=99"):
+            self.assertEqual(self.client.get(routes.PATH + "?" + value).status_code, 422)
+        self.assertIn("Sin estudiantes", self.page(year=2026, residential_id=2).text)
+        self.assertIn("Diego", self.page(residential_id=2).text)
+
+    def post(self, token, **changes):
+        form = dict(participant_id=1, year=2025, residential_id=1, grade="5", revision=0,
+                    outcome="promoted", csrf_token=token, verified="on")
+        form.update(changes)
+        return self.client.post(routes.PATH + "/resultado", data=form, follow_redirects=False)
+
+    def test_result_audited_and_corrections_restricted(self):
+        token = self.page(participant_id=1).context["csrf_token"]
+        result = self.post(token)
+        self.assertEqual(result.status_code, 303, result.text)
+        response = self.client.get(result.headers["location"])
+        self.assertEqual(response.context["student"]["status"], "promoted")
+        self.assertIn("pruebas", response.text)
+        self.assertNotIn('id="outcome"', response.text)
+        self.assertEqual(self.post(token, outcome="retained", revision=1).status_code, 403)
+        self.user.role = "supervisor"
+        self.user.username = "supervision"
+        self.assertEqual(self.post(token, outcome="retained").status_code, 409)
+        self.assertEqual(self.post(token, outcome="retained", revision=1).status_code, 303)
+        response = self.page(participant_id=1)
+        self.assertIn("Historial de confirmaciones", response.text)
+        self.assertIn("supervision", response.text)
+        self.assertIn("pruebas", response.text)
+        self.assertEqual(response.context["distribution"][1][-1], 1)
+        self.assertEqual(response.context["student"]["metric"]["marks"], [70, 82, 77])
+        self.assertEqual(self.post(token, outcome="pending", revision=2).status_code, 303)
+        self.assertEqual(self.page(participant_id=1).context["student"]["status"], "pending")
+
+    def test_cannot_confirm_before_may_or_outside_scope(self):
+        token = self.page().context["csrf_token"]
+        self.assertEqual(self.post("invalid").status_code, 403)
+        self.assertEqual(self.post(token, verified="off").status_code, 422)
+        self.assertEqual(self.post(token, grade="6", year=2026).status_code, 422)
+        self.assertEqual(self.post(token, grade="3").status_code, 409)
+        self.assertEqual(self.post(token, participant_id=3, grade="4").status_code, 403)
+        self.assertEqual(self.post(token, participant_id=2, residential_id=2).status_code, 403)
+        self.assertEqual(self.post(token, participant_id=2).status_code, 404)
+        self.assertEqual(self.post(token, outcome="graduated").status_code, 422)
+        self.assertEqual(self.page().context["student"]["status"], "pending")
+        self.assertNotIn('id="outcome"', self.page(year=2026).text)
+        with patch.object(routes, "local_today", return_value=date(2027, 5, 30)):
+            self.assertEqual(self.post(token, grade="6", year=2026).status_code, 422)
+        with patch.object(routes, "local_today", return_value=date(2027, 5, 31)):
+            self.assertEqual(self.post(token, grade="6", year=2026).status_code, 303)
+        self.assertEqual(self.page(year=2025).context["student"]["status"], "pending")
+
+    def test_graduation_separate_from_promotion(self):
+        self.user.role = "admin"
+        token = self.page(participant_id=2).context["csrf_token"]
+        params = dict(participant_id=2, grade="12", residential_id=2)
+        self.assertEqual(self.post(token, **params).status_code, 422)
+        self.assertEqual(self.post(token, outcome="graduated", **params).status_code, 303)
+        self.assertEqual([part[2] for part in self.page().context["distribution"]], [0, 0, 1, 3])

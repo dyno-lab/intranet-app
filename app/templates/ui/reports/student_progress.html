@@ -1,0 +1,319 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Progreso estudiantil | Faro de Esperanza</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
+  <link href="/static/css/ui-modern.css" rel="stylesheet">
+  <link href="/static/css/student-progress.css" rel="stylesheet">
+</head>
+{% macro result(row) -%}
+  <span class="sp-status sp-{{ row.status }}">{{ status[row.status] }}</span>
+{%- endmacro %}
+{% macro change(n) -%}
+  <span class="{{ 'sp-up' if n is not none and n > 0 else 'sp-down' if n is not none and n < 0 else '' }}">{{ n|grade_number(true) }}</span>
+{%- endmacro %}
+{% macro bar(parts) -%}
+  <span class="sp-bar" aria-hidden="true">
+    {% for key, label, count in parts if count %}
+    <span class="sp-{{ key }}" style="flex:{{ count }}"></span>
+    {% endfor %}
+  </span>
+{%- endmacro %}
+{% macro grade(row) -%}
+  {{ row.grade or '—' }}{% if row.grade and row.grade.isdigit() %}.º{% endif %}
+{%- endmacro %}
+<body class="institutional-report-body">
+<div class="institutional-report institutional-report--faro sp-report">
+  <header class="institutional-report__header">
+    <div class="institutional-report__shell institutional-report__header-content">
+      <div class="institutional-report__heading-group">
+        <img class="institutional-report__faro-logo" src="/static/img/logo-faro-esperanza.png" alt="Faro de Esperanza">
+        <div>
+          <span class="institutional-report__eyebrow">Faro de Esperanza · Reportes</span>
+          <h1 class="institutional-report__title">Progreso estudiantil</h1>
+        </div>
+      </div>
+      <div class="institutional-report__header-actions">
+        <a class="institutional-report-button institutional-report-button--secondary" href="/ui/reports/">
+          <i class="bi bi-grid" aria-hidden="true"></i> Otros reportes
+        </a>
+        <a class="institutional-report-button institutional-report-button--quiet" href="/ui">
+          <i class="bi bi-house-door" aria-hidden="true"></i> Inicio de Faro
+        </a>
+      </div>
+    </div>
+  </header>
+  <main class="institutional-report__main">
+    <div class="institutional-report__shell sp-stack">
+      <form class="institutional-report__filters sp-filters" method="get" action="/ui/reports/progreso-estudiantil">
+        {% if global_view %}
+        <div class="institutional-report-filter">
+          <label for="residential">Residencial</label>
+          <select id="residential" name="residential_id">
+            <option value="">Todos los residenciales</option>
+            {% for id, name in sites|dictsort(by='value') if id %}
+            <option value="{{ id }}" {{ 'selected' if id == site }}>{{ name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        {% else %}
+        <div class="institutional-report-filter">
+          <span class="sp-kicker">Mi residencial</span>
+          <strong><i class="bi bi-lock" aria-hidden="true"></i> {{ sites[site] }}</strong>
+        </div>
+        {% endif %}
+        <div class="institutional-report-filter">
+          <label for="proposal">Propuesta</label>
+          <select id="proposal" name="proposal_id">
+            <option value="">Todas las propuestas</option>
+            {% for id, name in proposals.items() %}
+            <option value="{{ id }}" {{ 'selected' if id == proposal_id }}>{{ name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="institutional-report-filter">
+          <label for="year">Año escolar</label>
+          <select id="year" name="year">
+            {% for y in years %}
+            <option value="{{ y }}" {{ 'selected' if y == year }}>{{ y }}–{{ y+1 }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="institutional-report-filter">
+          <label for="subject">Materia</label>
+          <select id="subject" name="subject">
+            {% for field, title in subjects.items() %}
+            <option value="{{ field }}" {{ 'selected' if field == subject }}>{{ title }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <input type="hidden" name="view" value="{{ 'student' if student else 'summary' }}">
+        {% if student %}<input type="hidden" name="participant_id" value="{{ student.id }}">{% endif %}
+        {% if focus is not none %}<input type="hidden" name="focus" value="{{ focus }}">{% endif %}
+        <button class="institutional-report-button institutional-report-button--primary" type="submit">
+          <i class="bi bi-funnel" aria-hidden="true"></i> Aplicar filtros
+        </button>
+      </form>
+      {% if not students %}
+      <section class="sp-card"><h2>Sin estudiantes en este período</h2>
+        <p>Selecciona otro año escolar, propuesta o residencial. Se consultan las entregas de agosto a mayo.</p>
+      </section>
+      {% elif student %}
+      <section class="sp-card">
+        <div class="sp-row">
+          <div class="sp-identity">
+            <div class="sp-avatar" aria-hidden="true">{{ student.name[:1] }}</div>
+            <div>
+              <span class="sp-kicker">Trayectoria escolar</span>
+              <h2>{{ student.name }}</h2>
+              <small>{{ student.file or 'Sin número registrado' }} · {{ sites[student.site] }}</small>
+            </div>
+          </div>
+          <form class="institutional-report-filter sp-switch" method="get">
+            <label for="person">Participante de {{ sites[focus] }}</label>
+            <div class="sp-line">
+              <select id="person" name="participant_id">
+                {% for row in groups[focus] %}
+                <option value="{{ row.id }}" {{ 'selected' if row.id == student.id }}>{{ row.name }} · {{ row.file or '—' }}</option>
+                {% endfor %}
+              </select>
+              <button class="institutional-report-button institutional-report-button--secondary" type="submit">Ver</button>
+            </div>
+            <input type="hidden" name="year" value="{{ year }}">
+            <input type="hidden" name="subject" value="{{ subject }}">
+            {% if proposal_id %}<input type="hidden" name="proposal_id" value="{{ proposal_id }}">{% endif %}
+            {% if global_view and site %}<input type="hidden" name="residential_id" value="{{ site }}">{% endif %}
+          </form>
+          <a class="sp-link" href="{{ url(view='summary', participant_id=none) }}">
+            <i class="bi bi-grid" aria-hidden="true"></i> {{ 'Resumen por residencial' if global_view else 'Resumen de mi residencial' }}
+          </a>
+        </div>
+        <nav class="sp-years" aria-label="Trayectoria por año escolar">
+          {% for row in history %}
+          <a class="sp-year" href="{{ url(year=row.year) }}" {% if row.year == year %}aria-current="true"{% endif %}>
+            <strong>{{ row.year }}–{{ row.year + 1 }}</strong>
+            <div class="sp-row"><b>{{ grade(row) }} grado</b>{{ result(row) }}</div>
+            <small>Último promedio · {{ row.stats.average_grade.last|grade_number }}</small>
+          </a>
+          {% endfor %}
+        </nav>
+      </section>
+      <div class="sp-detail">
+        <section class="sp-card sp-evolution">
+          <div class="sp-row"><div><span class="sp-kicker">Evolución de notas</span>
+            <h2>{{ subjects[subject] }}</h2></div><strong>{{ year }}–{{ year + 1 }}</strong></div>
+          {% if points %}
+          <div class="sp-chart" aria-hidden="true">
+            {% for top, tick in ticks %}
+            <div class="sp-gridline" style="top:{{ top }}%"><span>{{ tick }}</span></div>
+            {% endfor %}
+            <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none">
+              <polyline vector-effect="non-scaling-stroke" points="{% for x,y,n in points %}{{ x }},{{ y }} {% endfor %}" />
+            </svg>
+            {% for x,y,n in points %}
+            <span class="sp-dot" style="left:{{ x }}%;top:{{ y }}%"><b>{{ n|grade_number }}</b></span>
+            {% endfor %}
+            {% for month, label in months.items() %}
+            <span class="sp-month {{ 'sp-delivered' if month in student.months }}" style="left:{{ loop.index0*100/9 }}%">{{ label }}</span>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="sp-empty">Sin notas registradas para esta selección.</p>
+          {% endif %}
+          {% set stat = student.metric %}
+          <div class="sp-metrics">
+            <div><small>Última nota{% if stat.points %} · {{ months[student.months[stat.points[-1][0]]] }}{% endif %}</small><b>{{ stat.last|grade_number }}</b></div>
+            <div><small>Desde la primera</small><b>{{ change(stat.change) }}</b></div>
+            <div><small>Último cambio</small><b>{{ change(stat.recent) }}</b></div>
+          </div>
+          {% if points|length == 1 %}<small>Hace falta otra nota para comparar.</small>{% endif %}
+        </section>
+        <section class="sp-card">
+          <span class="sp-kicker">Agosto a mayo</span><h2>Notas por materia</h2>
+          <div class="sp-scroll">
+            <table class="sp-table sp-marks">
+              <thead><tr><th>Materia</th>{% for month in student.months %}<th>{{ months[month] }}</th>{% endfor %}<th>Cambio</th></tr></thead>
+              <tbody>
+                {% for field, name in subjects.items() %}
+                {% set item = student.stats[field] %}
+                {% if field == subject or not field.startswith('elective') or item.points %}
+                <tr {% if subject == field %}class="sp-selected"{% endif %}>
+                  <th scope="row"><a href="{{ url(subject=field) }}" {% if subject == field %}aria-current="true"{% endif %}>{{ name }}</a></th>
+                  {% for mark in item.marks %}<td>{{ mark|grade_number }}</td>{% endfor %}
+                  <td>{{ change(item.change) }}</td>
+                </tr>
+                {% endif %}
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <small>El cambio compara la primera y la última nota en puntos. El guion indica que faltan datos.</small>
+          {% if student.overlap %}<small>En meses con varias entregas se usa la última nota disponible de cada materia.</small>{% endif %}
+        </section>
+      </div>
+      {% if open_year %}
+      <small>La confirmación del resultado escolar estará disponible desde el 31 de mayo de {{ year + 1 }}.</small>
+      {% endif %}
+      {% if decision %}
+      <section class="sp-card" id="resultado">
+        <div class="sp-row">
+          <div><span class="sp-kicker">Cierre de mayo · {{ year + 1 }}</span><h2>Resultado del año escolar</h2></div>
+          {{ result(student) }}
+        </div>
+        {% if decision.reason %}
+        <small>{{ decision.reason }}</small>
+        {% else %}
+        {% if decision.events %}
+        {% set latest = decision.events[0] %}
+        <small>Último registro de {{ latest.username }} · {{ latest.confirmed_at|pr_stamp }} (Puerto Rico)</small>
+        {% if decision.events|length > 1 %}
+        <details class="sp-history"><summary>Historial de confirmaciones</summary>
+          {% for event in decision.events %}
+          <small>{{ event.confirmed_at|pr_stamp }} · {{ event.username }} · {{ event.grade_level }} · {{ status[event.outcome] }}</small>
+          {% endfor %}
+        </details>
+        {% endif %}
+        {% endif %}
+        {% if decision.can_confirm %}
+        <form class="sp-confirm" action="/ui/reports/progreso-estudiantil/resultado" method="post">
+          <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+          <input type="hidden" name="participant_id" value="{{ student.id }}">
+          <input type="hidden" name="year" value="{{ year }}">
+          <input type="hidden" name="residential_id" value="{{ student.site }}">
+          <input type="hidden" name="grade" value="{{ student.grade }}">
+          <input type="hidden" name="revision" value="{{ decision.revision }}">
+          <input type="hidden" name="subject" value="{{ subject }}">
+          {% if proposal_id %}<input type="hidden" name="proposal_id" value="{{ proposal_id }}">{% endif %}
+          {% if global_view and site %}<input type="hidden" name="selected_site" value="{{ site }}">{% endif %}
+          <div class="institutional-report-filter">
+            <label for="outcome">Resultado de {{ student.name }} · {{ grade(student) }} grado</label>
+            <select name="outcome" id="outcome" required>
+              <option value="">Selecciona el resultado</option>
+              {% for key, label in decision.choices.items() %}
+              <option value="{{ key }}">{{ label }}</option>
+              {% endfor %}
+            </select>
+          </div>
+          <label><input type="checkbox" name="verified" required> Verifiqué el resultado con la escuela.</label>
+          <button class="institutional-report-button institutional-report-button--primary" type="submit">
+            {{ 'Guardar corrección' if decision.revision else 'Confirmar resultado' }}
+          </button>
+        </form>
+        <small>La confirmación abarca el año escolar completo, independientemente de la propuesta. Se conserva el historial de cambios.</small>
+        {% else %}
+        <small>Supervisión o administración pueden corregir este resultado.</small>
+        {% endif %}
+        {% endif %}
+      </section>
+      {% endif %}
+      {% else %}
+      <section class="sp-card">
+        <div class="sp-row">
+          <div><span class="sp-kicker">{{ 'Año en curso' if open_year else 'Cierre del año escolar' }} · {{ year }}–{{ year + 1 }}</span>
+            <h2>{{ 'Progreso en ' ~ subjects[subject]|lower if open_year else 'Promoción de grado' }}</h2></div>
+          <strong>{{ students|length }} estudiantes · {{ groups|length }} {{ 'residencial' if groups|length == 1 else 'residenciales' }}</strong>
+        </div>
+        {{ bar(distribution) }}
+        <div class="sp-legend">
+          {% for key,label,n in distribution %}<span class="sp-status sp-{{ key }}">{{ label }} <b>{{ n }}</b></span>{% endfor %}
+        </div>
+        {% if global_view and not site %}<small>Se cuenta una vez a cada estudiante, en el residencial de su entrega más reciente del período.</small>{% endif %}
+      </section>
+      <div class="{{ 'sp-summary' if groups|length > 1 }}">
+        {% if groups|length > 1 %}
+        <nav class="sp-card sp-locations" aria-label="Por residencial">
+          <h2>Por residencial</h2>
+          {% for rid, rows in groups.items() %}
+          <a href="{{ url(focus=rid) }}#resumen" {% if rid == focus %}aria-current="true"{% endif %}>
+            <strong>{{ sites[rid] }}</strong>
+            <small>{{ breakdowns[rid][0][2] }} de {{ rows|length }} {{ 'mejoraron' if open_year else 'pasaron de grado' }}</small>
+            {{ bar(breakdowns[rid]) }}
+          </a>
+          {% endfor %}
+        </nav>
+        {% endif %}
+        <section class="sp-card" id="resumen">
+          <div class="sp-row"><div><span class="sp-kicker">{{ subjects[subject] }}</span><h2>{{ sites[focus] }}</h2></div>
+            <strong>{{ groups[focus]|length }} estudiantes</strong></div>
+          <div class="sp-scroll">
+            <table class="sp-table">
+              <thead><tr><th>Participante</th><th>Grado</th><th>Inicial</th><th>Última</th><th>Cambio</th><th>Resultado</th></tr></thead>
+              <tbody>
+              {% for row in groups[focus] %}
+              {% set stat = row.metric %}
+              <tr>
+                <th scope="row"><a href="{{ url(view='student', participant_id=row.id) }}">{{ row.name }} ›</a><small>{{ row.file or '—' }}</small></th>
+                <td>{{ grade(row) }}</td>
+                <td>{% if stat.points|length > 1 %}{{ stat.first|grade_number }}<small>{{ months[row.months[stat.points[0][0]]] }}</small>{% else %}—{% endif %}</td>
+                <td>{{ stat.last|grade_number }}{% if stat.points %}<small>{{ months[row.months[stat.points[-1][0]]] }}</small>{% endif %}</td>
+                <td>{{ change(stat.change) }}</td><td>{{ result(row) }}</td>
+              </tr>
+              {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          <small>El guion indica que faltan datos para comparar. La promoción se confirma a partir del 31 de mayo.</small>
+        </section>
+      </div>
+      {% endif %}
+    </div>
+  </main>
+</div>
+<script>
+  const filters = document.querySelector('.sp-filters');
+  filters.addEventListener('submit', () => {
+    const selected = filters.elements.participant_id;
+    if (selected && ['year', 'proposal_id', 'residential_id'].some(key => {
+      const field = filters.elements[key];
+      return field && field.value !== (field.querySelector('[selected]')?.value ?? '');
+    })) {
+      selected.disabled = true;
+      filters.elements.view.value = 'summary';
+    }
+  });
+</script>
+</body>
+</html>

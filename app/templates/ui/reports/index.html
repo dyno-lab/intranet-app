@@ -9,6 +9,11 @@
       <span class="reports-hero__eyebrow">Centro de informes</span>
       <h1 class="reports-hero__title">Reportes</h1>
       <p class="reports-hero__lead">Genera informes operativos y estadísticos del programa con filtros y formatos de salida disponibles.</p>
+      {% if current_user and current_user.role in ['user', 'supervisor', 'admin'] %}
+      <a class="btn btn-outline-primary mt-3" href="/ui/reports/progreso-estudiantil">
+        <i class="bi bi-mortarboard me-1" aria-hidden="true"></i> Progreso estudiantil
+      </a>
+      {% endif %}
     </div>
   </section>
 

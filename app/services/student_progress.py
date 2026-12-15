@@ -1,0 +1,220 @@
+"""Student progress from Faro's monthly grade deliveries, never carried forward."""
+from collections import defaultdict
+from datetime import date
+
+from sqlalchemy import and_, or_, select
+
+from app.models.participant import Participant
+from app.models.person import Person
+from app.models.proposal import Proposal
+from app.models.proposal_participant import ProposalParticipant as Snapshot
+from app.models.residential import Residential
+from app.models.school_outcome import SchoolOutcome
+from app.models.school_grade_report import SchoolGradeReport as Report
+from app.models.school_grade_report_item import SchoolGradeReportItem as Item
+from app.services.participant_residency import monthly_snapshot_join
+
+
+SUBJECTS = {
+    "average_grade": "Promedio", "spanish_grade": "Español", "english_grade": "Inglés",
+    "math_grade": "Matemáticas", "science_grade": "Ciencias",
+    "social_studies_grade": "Estudios Sociales",
+    **{f"elective_{n}_grade": f"Electiva {n}" for n in range(1, 5)},
+}
+MONTHS = {8: "Ago", 9: "Sep", 10: "Oct", 11: "Nov", 12: "Dic",
+          1: "Ene", 2: "Feb", 3: "Mar", 4: "Abr", 5: "May"}
+TRENDS = {"up": "Mejoraron", "down": "Bajaron", "flat": "Sin cambio", "missing": "Sin comparación"}
+OUTCOMES = {"promoted": "Promovidos", "retained": "No promovidos",
+            "graduated": "Graduados", "pending": "Por confirmar"}
+STATUS = {"promoted": "Pasó de grado", "retained": "No promovido",
+          "graduated": "Graduación", "pending": "Por confirmar", "open": "En curso"}
+
+
+def school_year(year, month):
+    if month not in MONTHS:
+        return None
+    return year if month >= 8 else year - 1
+
+
+def default_year(today: date):
+    return today.year if today.month >= 8 else today.year - 1
+
+
+def is_open(year, today):
+    return today < date(year + 1, 5, 31)
+
+
+def comparison(values):
+    points = [(i, value) for i, value in enumerate(values) if value is not None]
+    first = points[0][1] if points else None
+    last = points[-1][1] if points else None
+    change = last - first if len(points) > 1 else None
+    recent = last - points[-2][1] if len(points) > 1 else None
+    trend = "missing" if change is None else "up" if change > 0 else "down" if change < 0 else "flat"
+    return dict(first=first, last=last, change=change, recent=recent, trend=trend, points=points)
+
+
+def available_reports(today, residential_id):
+    criteria = [
+        Report.report_month.in_(MONTHS),
+        Report.report_year * 12 + Report.report_month <= today.year * 12 + today.month,
+    ]
+    if residential_id is not None:
+        criteria.append(Report.residential_id == residential_id)
+    return criteria
+
+
+def options(db, today, residential_id):
+    records = db.execute(
+        select(Report.report_year, Report.report_month, Proposal.proposal_id, Proposal.name,
+               Residential.residential_id, Residential.name)
+        .select_from(Report).join(Proposal, Proposal.proposal_id == Report.proposal_id)
+        .outerjoin(Residential, Residential.residential_id == Report.residential_id)
+        .where(*available_reports(today, residential_id)).distinct()
+    )
+    years, proposals, sites = set(), {}, {}
+    for year, month, pid, name, rid, site in records:
+        years.add(school_year(year, month))
+        proposals[pid] = name
+        sites[rid or 0] = site or "Sin residencial"
+    return sorted(years, reverse=True), dict(sorted(proposals.items(), key=lambda p: p[1])), sites
+
+
+def deliveries(db, today, residential_id, *, year=None, proposal_id=None, participant_id=None):
+    # Use the residential recorded on each report, even after a transfer.
+    criteria = available_reports(today, residential_id)
+    if year is not None:
+        criteria.append(or_(and_(Report.report_year == year, Report.report_month >= 8),
+                            and_(Report.report_year == year + 1, Report.report_month <= 5)))
+    if proposal_id is not None:
+        criteria.append(Report.proposal_id == proposal_id)
+    if participant_id is not None:
+        criteria.append(Item.participant_id == participant_id)
+    return db.execute(
+        select(Item.participant_id, Item.grade_level, *[getattr(Item, field) for field in SUBJECTS],
+               Report.report_year, Report.report_month, Report.residential_id, Report.proposal_id,
+               Participant.nombre, Participant.apellido_paterno, Participant.apellido_materno,
+               Participant.expediente_num, Participant.residential_id.label("current_site"),
+               Snapshot.nombre.label("old_first"), Snapshot.apellido_paterno.label("old_last"),
+               Snapshot.apellido_materno.label("old_second"), Snapshot.expediente_num.label("old_file"))
+        .select_from(Report).join(Item, Item.report_id == Report.report_id)
+        .join(Participant, Participant.participant_id == Item.participant_id)
+        .outerjoin(Person, Person.legacy_participant_id == Participant.participant_id)
+        .outerjoin(Snapshot, monthly_snapshot_join(Report.proposal_id, Report.residential_id,
+                                                  Report.report_year, Report.report_month))
+        .where(*criteria)
+        .order_by(Report.report_year, Report.report_month, Item.updated_at, Item.report_item_id)
+    ).all()
+
+
+def summarize(rows, subject, year, today):
+    """One participant per cycle. Same-month overlaps use the latest recorded mark per field."""
+    latest = rows[-1]
+    history = latest.residential_id != latest.current_site
+    if history:
+        name = (latest.old_first, latest.old_last, latest.old_second)
+        file_number = latest.old_file
+    else:
+        name = (latest.nombre, latest.apellido_paterno, latest.apellido_materno)
+        file_number = latest.expediente_num
+    months = {}
+    for row in rows:
+        values = months.setdefault(row.report_month, {})
+        values.update({key: getattr(row, key) for key in SUBJECTS if getattr(row, key) is not None})
+    summaries = {}
+    for key in SUBJECTS:
+        marks = [month.get(key) for month in months.values()]
+        summaries[key] = dict(marks=marks, **comparison(marks))
+    grade = next((row.grade_level for row in reversed(rows) if row.grade_level), None)
+    return dict(id=latest.participant_id, name=" ".join(s for s in name if s) or "Expediente histórico",
+                file=file_number, grade=grade, site=latest.residential_id or 0, year=year,
+                months=list(months), overlap=len(rows) > len(months), stats=summaries,
+                status="open" if is_open(year, today) else "pending",
+                metric=summaries[subject])
+
+
+def roster(records, subject, today):
+    by_student = defaultdict(list)
+    for row in records:
+        by_student[(row.participant_id, school_year(row.report_year, row.report_month))].append(row)
+    return [summarize(rows, subject, year, today) for (_, year), rows in by_student.items()]
+
+
+def distribution(students, open_year):
+    labels = TRENDS if open_year else OUTCOMES
+    counts = dict.fromkeys(labels, 0)
+    for student in students:
+        key = student["metric"]["trend"] if open_year else student["status"]
+        counts[key] += 1
+    return [(key, label, counts[key]) for key, label in labels.items()]
+
+
+def plot_data(student):
+    points = student["metric"]["points"]
+    if not points:
+        return [], []
+    floor = max(0, min(60, int(min(value for _, value in points) // 10) * 10 - 10))
+
+    def y(value):
+        return round((100 - float(value)) * 100 / (100 - floor), 3)
+
+    def x(month):
+        return round(list(MONTHS).index(month) * 100 / 9, 3)
+
+    ticks = list(range(100, floor, -10 if floor >= 50 else -20)) + [floor]
+    return ([(x(student["months"][i]), y(value), value) for i, value in points],
+            [(y(value), value) for value in ticks])
+
+
+def decisions(db, students, *, year=None, participant_id=None, site=None):
+    """Attach only decisions for the displayed residence and recorded grade."""
+    if not students:
+        return
+    query = select(SchoolOutcome)
+    if year is not None:
+        query = query.where(SchoolOutcome.school_year == year)
+    if participant_id is not None:
+        query = query.where(SchoolOutcome.participant_id == participant_id)
+    if site is not None:
+        query = query.where(SchoolOutcome.residential_id == site)
+    latest = {}
+    for event in db.scalars(query.order_by(SchoolOutcome.revision)):
+        latest[(event.participant_id, event.school_year)] = event
+    for student in students:
+        event = latest.get((student["id"], student["year"]))
+        if (event and event.residential_id == student["site"] and event.grade_level == student["grade"]
+                and student["status"] != "open"):
+            student["status"] = event.outcome
+
+
+def decision_context(db, today, student, user):
+    """Validation uses the latest source across proposals, independent of display filters."""
+    if student["status"] == "open":
+        return None
+    if not student["site"] or not student["grade"]:
+        return {"reason": "Falta el grado o el residencial para confirmar el resultado."}
+    pid, year = student["id"], student["year"]
+    latest = db.execute(
+        select(Report.residential_id, Item.grade_level)
+        .select_from(Report).join(Item, Item.report_id == Report.report_id)
+        .where(*available_reports(today, None), Item.participant_id == pid,
+               or_(and_(Report.report_year == year, Report.report_month >= 8),
+                   and_(Report.report_year == year + 1, Report.report_month <= 5)))
+        .order_by(Report.report_year.desc(), Report.report_month.desc(),
+                  Item.updated_at.desc(), Item.report_item_id.desc()).limit(1)
+    ).first()
+    if not latest or (latest.residential_id, latest.grade_level) != (student["site"], student["grade"]):
+        return {"reason": "La confirmación corresponde al residencial y grado de la última entrega del año escolar."}
+    events = list(db.scalars(select(SchoolOutcome).where(
+        SchoolOutcome.participant_id == pid, SchoolOutcome.school_year == year
+    ).order_by(SchoolOutcome.revision.desc())))
+    revision = events[0].revision if events else 0
+    choices = {"promoted": "Pasó de grado", "retained": "No promovido"}
+    if student["grade"] == "12":
+        choices = {"graduated": "Graduación", "retained": "No promovido"}
+    if events:
+        choices["pending"] = "Por confirmar"
+        choices.pop(student["status"], None)
+    visible = [event for event in events if event.residential_id == student["site"]]
+    return {"events": visible, "revision": revision, "choices": choices,
+            "can_confirm": not events or user.role in ("admin", "supervisor")}

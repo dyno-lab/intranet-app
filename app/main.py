@@ -28,6 +28,7 @@ from app.api.routes.consolidado_mensual_global import router as consolidado_mens
 from app.api.routes.plantilla_duplicado import router as plantilla_duplicado_router
 from app.api.routes.hoja_cotejo_admin import router as hoja_cotejo_admin_router
 from app.api.routes.school_grades import router as school_grades_router
+from app.api.routes.student_progress import router as student_progress_router
 from app.api.routes.school_dropout import router as school_dropout_router
 from app.api.routes.pregnancy import router as pregnancy_router
 from app.api.routes.reports import router as reports_router
@@ -119,6 +120,7 @@ app.include_router(school_grades_router, prefix="/ui/school-grades", dependencie
 app.include_router(school_dropout_router, prefix="/ui/school-dropout", dependencies=faro_dependencies)
 app.include_router(pregnancy_router, prefix="/ui/pregnancy", dependencies=faro_dependencies)
 app.include_router(reports_router, prefix="/ui/reports", dependencies=faro_dependencies)
+app.include_router(student_progress_router, prefix="/ui/reports", dependencies=faro_dependencies)
 app.include_router(certification_router, prefix="/ui/reports", dependencies=faro_dependencies)
 app.include_router(full_monthly_report_router, prefix="/ui/reports", dependencies=faro_dependencies)
 app.include_router(participant_courses_router, prefix="/ui/reports", dependencies=faro_dependencies)
