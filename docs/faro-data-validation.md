@@ -15,6 +15,17 @@ presupuestaria sigue siendo el prototipo independiente existente.
 - Las sesiones se limitan a los meses seleccionados, hasta la fecha de consulta.
   Se revisan participaciones confirmadas y horas mayores de cero y hasta 24.
   El modelo actual no tiene estados de sesión borrador/cancelada: no se presume su existencia.
+- En **Expedientes → Revisar grado** se compara el último grado numérico
+  registrado de un año escolar con el del año inmediatamente anterior. La regla
+  señala descensos y avances de más de un grado, aunque no haya promedio.
+  Se excluyen EE, K, grados vacíos y años no consecutivos. La entrega tardía
+  de junio de 2026 de la propuesta 2025-000094-B corresponde al cierre 2025–2026.
+  El hallazgo pertenece a la propuesta y al residencial del segundo registro.
+  Las consultas locales requieren que ambos registros pertenezcan al residencial
+  autorizado. Los casos entre residenciales se atienden desde supervisión global.
+  La revisión abarca el historial, independientemente del filtro de asistencias.
+  En el detalle se pueden abrir Progreso estudiantil y los dos informes de notas.
+  La alerta no cambia el grado ni confirma una promoción.
 - Se revisan expediente, nombre, primer apellido, género válido, nacimiento faltante
   o posterior a la fecha de referencia, y edades calculadas mayores de 120 años.
   No existe un campo independiente de edad: se calcula desde el nacimiento.

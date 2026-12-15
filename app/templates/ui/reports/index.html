@@ -9,11 +9,6 @@
       <span class="reports-hero__eyebrow">Centro de informes</span>
       <h1 class="reports-hero__title">Reportes</h1>
       <p class="reports-hero__lead">Genera informes operativos y estadísticos del programa con filtros y formatos de salida disponibles.</p>
-      {% if current_user and current_user.role in ['user', 'supervisor', 'admin'] %}
-      <a class="btn btn-outline-primary mt-3" href="/ui/reports/progreso-estudiantil">
-        <i class="bi bi-mortarboard me-1" aria-hidden="true"></i> Progreso estudiantil
-      </a>
-      {% endif %}
     </div>
   </section>
 
@@ -366,6 +361,21 @@
             </button>
           </span>
         </article>
+        {% if option.value == 'notas' and current_user.role in ['user', 'supervisor', 'admin'] %}
+        <a class="reports-card text-decoration-none" href="/ui/reports/progreso-estudiantil"
+           data-report-card="progreso-estudiantil" data-report-category="academic">
+          <span class="reports-card__icon" aria-hidden="true"><i class="bi bi-graph-up-arrow"></i></span>
+          <span class="reports-card__body">
+            <span class="reports-card__topline">
+              <strong class="reports-card__title">Progreso estudiantil</strong>
+              <span class="reports-card__category reports-card__category--academic">Académicos</span>
+            </span>
+            <span class="reports-card__description">Compara notas por materia y año escolar. Consulta grados y promociones por residencial.</span>
+            <span class="reports-card__formats"><span class="reports-format reports-format--screen">Pantalla</span></span>
+            <span class="reports-card__action">Abrir reporte <i class="bi bi-arrow-up-right" aria-hidden="true"></i></span>
+          </span>
+        </a>
+        {% endif %}
         {% endfor %}
       </div>
     </div>

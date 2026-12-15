@@ -111,6 +111,45 @@ class StudentProgressTests(unittest.TestCase):
         self.assertIn("no-store", response.headers["cache-control"])
         return response
 
+    def test_late_june_close_compares_across_proposals_without_counting_twice(self):
+        from sqlalchemy import text
+        with self.engine.begin() as conn:
+            conn.execute(text("UPDATE proposals SET name='2025-000094-B' WHERE proposal_id=2"))
+            conn.execute(text("UPDATE school_grade_reports SET proposal_id=1 WHERE report_id=6"))
+            conn.execute(text("UPDATE school_grade_report_items SET participant_id=4 WHERE report_id=5"))
+            conn.execute(text("""INSERT INTO school_grade_report_items
+                (report_id,participant_id,grade_level,average_grade,math_grade)
+                VALUES (6,4,'1',90,80),(5,1,'5',99,99)"""))
+        prior = self.page(participant_id=4)
+        self.assertEqual(prior.context["student"]["months"], [5])
+        self.assertEqual(prior.context["student"]["metric"]["last"], 100)
+        self.assertIsNone(prior.context["student"]["metric"]["change"])
+        self.assertIn("junio de 2026", prior.text)
+        self.assertEqual(self.page(participant_id=1).context["student"]["metric"]["last"], 77)
+        page = self.page(participant_id=4, year=2026, subject="math_grade")
+        self.assertEqual(page.context["student"]["annual"]["change"], -20)
+        self.assertIsNone(page.context["student"]["metric"]["change"])
+        self.assertIn("Comparación entre años", page.text)
+        self.assertIn("Revisar grado", page.text)
+        self.assertTrue(self.page(year=2026, view="summary").context["annual"])
+        self.assertFalse(self.page(year=2026, view="summary", compare="within").context["annual"])
+        summary = self.page(year=2026, view="summary", compare="previous")
+        self.assertEqual([part[2] for part in summary.context["distribution"]], [1, 1, 0, 0])
+        self.assertEqual(self.page(year=2026, participant_id=4, proposal_id=1).context["student"]["annual"]["change"], None)
+        self.assertIsNone(self.page(year=2026, participant_id=4, subject="english_grade").context["student"]["annual"]["change"])
+
+    def test_catalog_card_next_to_grades_and_hidden_for_viewers(self):
+        from fastapi.templating import Jinja2Templates
+        template = Jinja2Templates(directory="app/templates").get_template("ui/reports/index.html")
+        context = dict(current_user=self.user, report_options=[dict(value="notas", label="Notas")],
+                       request=SimpleNamespace(url=SimpleNamespace(path="/ui/reports/"), session={}))
+        rendered = template.render(**context)
+        self.assertIn('data-report-card="progreso-estudiantil"', rendered)
+        self.assertIn('href="/ui/reports/progreso-estudiantil"', rendered)
+        self.assertLess(rendered.index('data-report-card="notas"'), rendered.index('data-report-card="progreso-estudiantil"'))
+        self.user.role = "viewer"
+        self.assertNotIn('data-report-card="progreso-estudiantil"', template.render(**context))
+
     def test_residential_restricted_in_query_and_history(self):
         response = self.page(subject="math_grade", proposal_id="", residential_id="")
         self.assertIn("Camila Prueba", response.text)

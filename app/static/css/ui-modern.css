@@ -2764,7 +2764,16 @@ body.ui-shell-body {
   gap: 0.7rem;
 }
 
+.reports-catalog-grid .reports-card[hidden] {
+  display: none;
+}
+
+.reports-catalog-grid a.reports-card {
+  text-decoration: none;
+}
+
 .reports-card {
+  box-sizing: border-box;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 0.75rem;

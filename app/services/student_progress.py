@@ -54,9 +54,24 @@ def comparison(values):
     return dict(first=first, last=last, change=change, recent=recent, trend=trend, points=points)
 
 
+def closing_month(month):
+    # Only the audited June 2026 backlog passes available_reports. It is one closing
+    # period with May, never an additional summer observation.
+    return 5 if month == 6 else month
+
+
+def cycle_filter(year):
+    return or_(and_(Report.report_year == year, Report.report_month >= 8),
+               and_(Report.report_year == year + 1, Report.report_month <= 6))
+
+
 def available_reports(today, residential_id):
+    late_close = and_(
+        Report.report_year == 2026, Report.report_month == 6,
+        Report.proposal_id.in_(select(Proposal.proposal_id).where(Proposal.name == "2025-000094-B")),
+    )
     criteria = [
-        Report.report_month.in_(MONTHS),
+        or_(Report.report_month.in_(MONTHS), late_close),
         Report.report_year * 12 + Report.report_month <= today.year * 12 + today.month,
     ]
     if residential_id is not None:
@@ -74,18 +89,21 @@ def options(db, today, residential_id):
     )
     years, proposals, sites = set(), {}, {}
     for year, month, pid, name, rid, site in records:
-        years.add(school_year(year, month))
+        years.add(school_year(year, closing_month(month)))
         proposals[pid] = name
         sites[rid or 0] = site or "Sin residencial"
     return sorted(years, reverse=True), dict(sorted(proposals.items(), key=lambda p: p[1])), sites
+
+
+def delivery_order():
+    return Report.report_year, Report.report_month, Item.updated_at, Item.report_item_id
 
 
 def deliveries(db, today, residential_id, *, year=None, proposal_id=None, participant_id=None):
     # Use the residential recorded on each report, even after a transfer.
     criteria = available_reports(today, residential_id)
     if year is not None:
-        criteria.append(or_(and_(Report.report_year == year, Report.report_month >= 8),
-                            and_(Report.report_year == year + 1, Report.report_month <= 5)))
+        criteria.append(cycle_filter(year))
     if proposal_id is not None:
         criteria.append(Report.proposal_id == proposal_id)
     if participant_id is not None:
@@ -103,7 +121,7 @@ def deliveries(db, today, residential_id, *, year=None, proposal_id=None, partic
         .outerjoin(Snapshot, monthly_snapshot_join(Report.proposal_id, Report.residential_id,
                                                   Report.report_year, Report.report_month))
         .where(*criteria)
-        .order_by(Report.report_year, Report.report_month, Item.updated_at, Item.report_item_id)
+        .order_by(*delivery_order())
     ).all()
 
 
@@ -118,17 +136,31 @@ def summarize(rows, subject, year, today):
         name = (latest.nombre, latest.apellido_paterno, latest.apellido_materno)
         file_number = latest.expediente_num
     months = {}
+    late_fields = set()
     for row in rows:
-        values = months.setdefault(row.report_month, {})
-        values.update({key: getattr(row, key) for key in SUBJECTS if getattr(row, key) is not None})
+        values = months.setdefault(closing_month(row.report_month), {})
+        for key in SUBJECTS:
+            mark = getattr(row, key)
+            if mark is None:
+                continue
+            if row.report_month == 6:
+                if key in values:  # A real May mark, including zero, takes priority.
+                    continue
+                late_fields.add(key)
+            values[key] = mark
     summaries = {}
     for key in SUBJECTS:
         marks = [month.get(key) for month in months.values()]
-        summaries[key] = dict(marks=marks, **comparison(marks))
+        stat = comparison(marks)
+        month = list(months)[stat["points"][-1][0]] if stat["points"] else None
+        label = "Jun 2026 · tardía" if key in late_fields else (
+            f"{MONTHS[month]} {year if month >= 8 else year + 1}" if month else "Sin nota")
+        summaries[key] = dict(marks=marks, label=label, late=key in late_fields, **stat)
     grade = next((row.grade_level for row in reversed(rows) if row.grade_level), None)
     return dict(id=latest.participant_id, name=" ".join(s for s in name if s) or "Expediente histórico",
                 file=file_number, grade=grade, site=latest.residential_id or 0, year=year,
-                months=list(months), overlap=len(rows) > len(months), stats=summaries,
+                months=list(months), late=any(r.report_month == 6 for r in rows), stats=summaries,
+                overlap=len({row.report_month for row in rows}) < len(rows),
                 status="open" if is_open(year, today) else "pending",
                 metric=summaries[subject])
 
@@ -136,15 +168,60 @@ def summarize(rows, subject, year, today):
 def roster(records, subject, today):
     by_student = defaultdict(list)
     for row in records:
-        by_student[(row.participant_id, school_year(row.report_year, row.report_month))].append(row)
+        year = school_year(row.report_year, closing_month(row.report_month))
+        by_student[(row.participant_id, year)].append(row)
     return [summarize(rows, subject, year, today) for (_, year), rows in by_student.items()]
 
 
-def distribution(students, open_year):
-    labels = TRENDS if open_year else OUTCOMES
+def grade_needs_review(before, after):
+    """A repeated grade is not evidence of a mistake. K, EE and blanks lack a numeric step."""
+    return bool(before and after and before.isdecimal() and after.isdecimal()
+                and int(after) - int(before) not in (0, 1))
+
+
+def grade_transitions(db, today, residential_id, linked_ids):
+    """Latest grade of two consecutive cycles. Admission to the later proposal scopes the finding."""
+    records = db.execute(
+        select(Item.participant_id, Item.grade_level, Report.report_year, Report.report_month,
+               Report.report_id, Report.proposal_id, Report.residential_id)
+        .select_from(Report).join(Item, Item.report_id == Report.report_id)
+        .where(*available_reports(today, residential_id), Item.participant_id.in_(linked_ids),
+               Report.residential_id.is_not(None), Item.grade_level.is_not(None))
+        .order_by(*delivery_order())
+    )
+    latest = {}
+    for row in records:
+        if row.grade_level:
+            year = school_year(row.report_year, closing_month(row.report_month))
+            latest[row.participant_id, year] = row
+    for (participant_id, year), current in latest.items():
+        previous = latest.get((participant_id, year - 1))
+        if previous and grade_needs_review(previous.grade_level, current.grade_level):
+            yield year, previous, current
+
+
+def compare_years(students, previous):
+    prior = {row["id"]: row for row in previous}
+    for row in students:
+        before = prior.get(row["id"])
+        metric = before["metric"] if before else None
+        initial = metric["last"] if metric else None
+        latest = row["metric"]["last"]
+        old_grade = before["grade"] if before else None
+        new_grade = row["grade"]
+        review = grade_needs_review(old_grade, new_grade)
+        row["annual"] = dict(previous=initial, current=latest, review_grade=review,
+                             label=metric["label"] if metric else "Sin nota",
+                             grade=old_grade,
+                             **comparison([initial, latest]))
+
+
+def distribution(students, open_year, annual=False):
+    labels = TRENDS if open_year or annual else OUTCOMES
     counts = dict.fromkeys(labels, 0)
     for student in students:
-        key = student["metric"]["trend"] if open_year else student["status"]
+        key = student["annual"]["trend"] if annual else (
+            student["metric"]["trend"] if open_year else student["status"])
         counts[key] += 1
     return [(key, label, counts[key]) for key, label in labels.items()]
 
@@ -198,8 +275,7 @@ def decision_context(db, today, student, user):
         select(Report.residential_id, Item.grade_level)
         .select_from(Report).join(Item, Item.report_id == Report.report_id)
         .where(*available_reports(today, None), Item.participant_id == pid,
-               or_(and_(Report.report_year == year, Report.report_month >= 8),
-                   and_(Report.report_year == year + 1, Report.report_month <= 5)))
+               cycle_filter(year))
         .order_by(Report.report_year.desc(), Report.report_month.desc(),
                   Item.updated_at.desc(), Item.report_item_id.desc()).limit(1)
     ).first()

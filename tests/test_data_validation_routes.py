@@ -43,6 +43,24 @@ class DataValidationRoutes(unittest.TestCase):
         tokens=re.findall('name="targets" value="([^"]+)"',response.text)
         return response,dict(**self.params,csrf_token=csrf,targets=tokens[0])
 
+    def test_grade_filter_links_to_progress_and_both_reports(self):
+        before, current = self.source.grade_pair()
+        params = {**self.params, 'kind': 'grade', 'view': 'records'}
+        page = self.client.get(self.url, params=params)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('Revisar grado', page.text)
+        self.assertEqual(page.context['group_total'], 1)
+        first = page.context['rows'][0]['first']
+        self.assertEqual(first['rule'], 'grade_inconsistency')
+        detail = self.client.get(self.url, params={**params, 'finding': first['key']})
+        self.assertIn('Abrir progreso estudiantil', detail.text)
+        self.assertIn(f'/ui/reports/progreso-estudiantil?participant_id={self.f.participant.participant_id}', detail.text)
+        for item in [before, current]:
+            self.assertIn(f'/ui/school-grades/{item.report_id}"', detail.text)
+        self.assertNotIn('Abrir asistencia', detail.text)
+        page = self.client.get(self.url, params=self.params)
+        self.assertEqual(page.context['group_total'], 1)
+
     def test_authenticated_filters_supervision_and_readonly_get(self):
         page,_=self.form()
         self.assertIn('Vista de supervisión',page.text)

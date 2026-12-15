@@ -18,7 +18,7 @@ TRACKING=(DataValidationIssue,DataValidationEvent)
 @unittest.skipUnless(os.environ.get('FARO_MIGRATION_TEST_DSN'),'SQL Server test DSN not set')
 class DataValidationSQLServer(validation.DataValidationTests):
     class fixture_class(transfers.ParticipantTransferTests):
-        models=transfers.ParticipantTransferTests.models+TRACKING
+        models=transfers.ParticipantTransferTests.models+TRACKING+(validation.SchoolGradeReport, validation.SchoolGradeReportItem)
         def make_engine(self):
             engine=create_engine(URL.create('mssql+pyodbc',query={'odbc_connect':self.dsn}))
             @event.listens_for(engine,'connect')

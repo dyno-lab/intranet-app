@@ -54,11 +54,12 @@ def report(
     request: Request, year: OptionalQueryInt = None, proposal_id: OptionalQueryInt = None,
     residential_id: OptionalQueryInt = None, participant_id: OptionalQueryInt = None,
     focus: OptionalQueryInt = None, subject: str = "average_grade", view: str = "",
-    user: User = Depends(require_faro_access), db: Session = Depends(get_db),
+    compare: str = "auto", user: User = Depends(require_faro_access), db: Session = Depends(get_db),
 ):
     site, global_view = scope(request, user, residential_id)
     today = local_today()
-    if subject not in service.SUBJECTS or view not in ("", "summary", "student"):
+    if (subject not in service.SUBJECTS or view not in ("", "summary", "student")
+            or compare not in ("auto", "previous", "within")):
         raise HTTPException(422, "Materia o vista inválida.")
     years, proposals, sites = service.options(db, today, None if global_view else site)
     if year is None:
@@ -76,7 +77,20 @@ def report(
     records = service.deliveries(db, today, site, year=year, proposal_id=proposal_id)
     students = service.roster(records, subject, today)
     service.decisions(db, students, year=year, site=site)
-    students.sort(key=lambda row: (row["name"].casefold(), row["id"]))
+    previous = []
+    if students and year - 1 in years:
+        previous = service.roster(service.deliveries(
+            db, today, site, year=year - 1, proposal_id=proposal_id
+        ), subject, today)
+    service.compare_years(students, previous)
+    comparable = sum(row["annual"]["change"] is not None for row in students)
+    open_year = service.is_open(year, today)
+    # If nobody has two marks in the current cycle, show the available comparison.
+    annual = bool(previous) and (compare == "previous" or (
+        compare == "auto" and open_year and comparable > 0
+        and not any(row["metric"]["change"] is not None for row in students)))
+    students.sort(key=lambda row: (annual and row["annual"]["change"] is None,
+                                   row["name"].casefold(), row["id"]))
     student = None
     if participant_id is not None:
         student = next((row for row in students if row["id"] == participant_id), None)
@@ -91,8 +105,8 @@ def report(
         groups.setdefault(row["site"], []).append(row)
     groups = dict(sorted(groups.items(), key=lambda pair: sites[pair[0]]))
     if focus not in groups:
-        focus = next(iter(groups), None)
-    open_year = service.is_open(year, today)
+        focus = next((rid for rid, rows in groups.items()
+                      if not annual or rows[0]["annual"]["change"] is not None), next(iter(groups), None))
     decision = None
     history, points, ticks = [], [], []
     if student:
@@ -106,7 +120,7 @@ def report(
     def url(**changes):
         params = dict(year=year, proposal_id=proposal_id, residential_id=site if global_view else None,
                       subject=subject, participant_id=student["id"] if student else None,
-                      focus=focus, view="student" if student else "summary")
+                      focus=focus, compare=compare, view="student" if student else "summary")
         params.update(changes)
         return PATH + "?" + urlencode({key: v for key, v in params.items() if v is not None})
 
@@ -117,8 +131,11 @@ def report(
         "subject": subject, "subjects": service.SUBJECTS, "months": service.MONTHS, "url": url,
         "year": year, "years": years, "open_year": open_year, "status": service.STATUS,
         "student": student, "history": history, "points": points, "ticks": ticks,
-        "students": students, "distribution": service.distribution(students, open_year),
-        "breakdowns": {rid: service.distribution(rows, open_year) for rid, rows in groups.items()},
+        "annual": annual, "can_compare": bool(previous), "comparable": comparable, "compare": compare,
+        "previous": next((r for r in previous if student and r["id"] == student["id"]), None),
+        "late": any(r["late"] for r in students),
+        "students": students, "distribution": service.distribution(students, open_year, annual),
+        "breakdowns": {rid: service.distribution(rows, open_year, annual) for rid, rows in groups.items()},
     }, headers={"Cache-Control": "private, no-store", "Referrer-Policy": "same-origin"})
 
 

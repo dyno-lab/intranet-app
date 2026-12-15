@@ -9,6 +9,9 @@ from app.models.base import Base
 from app.models.proposal_participant import ProposalParticipant
 from app.models.person import Person
 from app.models.participant import Participant
+from app.models.proposal import Proposal
+from app.models.school_grade_report import SchoolGradeReport
+from app.models.school_grade_report_item import SchoolGradeReportItem
 from app.models.attendance import Attendance
 from app.models.participant_profile_field import ParticipantProfileField
 from app.services import data_validation as service
@@ -22,7 +25,8 @@ class DataValidationTests(unittest.TestCase):
         self.f.setUp()
         self.addCleanup(self.f.tearDown)
         self.db, self.user = self.f.db, self.f.actor
-        Base.metadata.create_all(self.f.engine, tables=[DataValidationIssue.__table__, DataValidationEvent.__table__])
+        Base.metadata.create_all(self.f.engine, tables=[DataValidationIssue.__table__, DataValidationEvent.__table__,
+                                                        SchoolGradeReport.__table__, SchoolGradeReportItem.__table__])
         self.filters = dict(proposal_id=self.f.proposal.proposal_id, residential_id=None,
                             year=2026, months=(9,), today=date(2026,11,14))
 
@@ -31,6 +35,79 @@ class DataValidationTests(unittest.TestCase):
 
     def issue(self, rule, **changes):
         return next(row for row in self.review(**changes)['findings'] if row['rule']==rule)
+
+    def grade_pair(self, old_grade='7', new_grade='9', previous_site=None):
+        previous = Proposal(code='004', name='2025-000094-B', is_active=False)
+        self.db.add(previous)
+        self.db.flush()
+        items = []
+        for proposal, month, level, site in (
+            (previous, 6, old_grade, previous_site or self.f.a),
+            (self.f.proposal, 11, new_grade, self.f.a)
+        ):
+            report = SchoolGradeReport(proposal_id=proposal.proposal_id, residential_id=site.residential_id,
+                                       report_year=2026, report_month=month)
+            self.db.add(report)
+            self.db.flush()
+            item = SchoolGradeReportItem(report_id=report.report_id, participant_id=self.f.participant.participant_id,
+                                         grade_level=level)
+            self.db.add(item)
+            items.append(item)
+        self.db.commit()
+        return items
+
+    def test_grade_changes_across_proposals_without_marks(self):
+        before, after = self.grade_pair()
+        finding = self.issue('grade_inconsistency')
+        self.assertEqual(finding['kind'], 'grade')
+        self.assertEqual(finding['proposal_id'], self.f.proposal.proposal_id)
+        self.assertIn('7.º → 9.º', finding['title'])
+        self.assertIn('2025–2026', finding['actual'])
+        self.assertIn('2026–2027', finding['actual'])
+        self.assertEqual(finding['key'], self.issue('grade_inconsistency', proposal_id=None, months=(2,))['key'])
+        self.assertEqual(len([r for r in self.review(proposal_id=None)['findings'] if r['kind']=='grade']), 1)
+        self.assertFalse(any(r['kind']=='grade' for r in self.review(today=date(2026,10,1))['findings']))
+        for level in ('8', '7', 'K', 'EE', None, ''):
+            after.grade_level = level
+            self.db.flush()
+            self.assertFalse(any(r['kind']=='grade' for r in self.review()['findings']))
+        after.grade_level = '5'
+        self.db.flush()
+        self.assertIn('7.º → 5.º', self.issue('grade_inconsistency')['title'])
+        before.grade_level = '5'
+        self.db.flush()
+        self.assertFalse(any(r['kind']=='grade' for r in self.review()['findings']))
+
+    def test_grade_tracking_revalidate_and_reopen(self):
+        _, latest = self.grade_pair()
+        first = self.issue('grade_inconsistency')
+        service.mutate(self.db, self.user, 'justify', self.filters, targets=[first['token']], note='Verificado')
+        self.db.commit()
+        self.assertEqual(self.issue('grade_inconsistency')['status'], 'justified')
+        latest.grade_level = '10'
+        self.db.commit()
+        self.assertEqual(self.issue('grade_inconsistency')['status'], 'pending')
+        latest.grade_level = '8'
+        self.db.commit()
+        service.mutate(self.db, self.user, 'revalidate', self.filters)
+        self.db.commit()
+        self.assertEqual(self.issue('grade_inconsistency')['status'], 'resolved')
+        self.assertEqual(latest.grade_level, '8')
+
+    def test_grade_transition_respects_both_residentials(self):
+        self.grade_pair(previous_site=self.f.b)
+        finding = self.issue('grade_inconsistency')
+        service.mutate(self.db, self.user, 'revalidate', self.filters)
+        self.db.commit()
+        self.assertFalse(any(r['kind']=='grade' for r in self.review(residential_id=self.f.b.residential_id)['findings']))
+        self.user._active_residential_id = self.f.a.residential_id
+        self.assertFalse(any(r['kind']=='grade' for r in self.review()['findings']))
+        service.mutate(self.db, self.user, 'revalidate', self.filters)
+        self.db.commit()
+        self.assertEqual(self.db.get(DataValidationIssue, finding['key']).status, 'pending')
+        del self.user._active_residential_id
+        self.user.role = 'viewer'
+        self.assertFalse(any(r['kind']=='grade' for r in self.review()['findings']))
 
     def test_records_ignore_months_and_get_does_not_write(self):
         september = self.review()

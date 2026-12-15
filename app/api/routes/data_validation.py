@@ -112,7 +112,7 @@ def group_findings(items):
     """One row per file or session; individual issue keys and source stays survive."""
     groups = {}
     for item in items:
-        record = item['records'][0] if item['kind'] == 'record' else None
+        record = item['records'][0] if item['kind'] in ('record','grade') else None
         key = (('record', record_identity(record)) if record else
                ('session', item['session_id']) if item['kind']=='attendance' else ('finding', item['key']))
         group = groups.setdefault(key, {'record': record, 'first': item, 'findings': []})
@@ -144,7 +144,7 @@ def page(request,db,user,filters,*,navigation=None,error=None,status_code=200):
         if screen!='residentials' and (detail['kind']=='attendance')!=(screen=='activities'):
             screen='activities' if detail['kind']=='attendance' else 'records'
             kind='attendance' if screen=='activities' else 'all'
-    allowed_kinds={'attendance'} if screen=='activities' else {'record','duplicate'}
+    allowed_kinds={'attendance'} if screen=='activities' else {'record','duplicate','grade'}
     items=[r for r in view['findings'] if r['kind'] in allowed_kinds and (kind=='all' or kind==r['kind']) and
            (state=='all' or (r['status'] in service.OPEN if state=='open' else r['status']==state))]
     groups = group_findings(items)

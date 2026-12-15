@@ -21,10 +21,12 @@ from app.models.person import Person
 from app.models.proposal import Proposal
 from app.models.proposal_participant import ProposalParticipant
 from app.models.residential import Residential
+from app.services import student_progress
 
 OPEN = {'pending', 'review'}
 STATUS = {'pending': 'Pendiente', 'review': 'En revisión', 'resolved': 'Resuelto', 'justified': 'Justificado'}
-KIND = {'record': 'Expedientes', 'attendance': 'Asistencias', 'duplicate': 'Posibles duplicados'}
+KIND = {'record': 'Expedientes', 'attendance': 'Asistencias', 'duplicate': 'Posibles duplicados',
+        'grade': 'Revisar grado'}
 URL = '/automatizaciones/faro/validacion'
 RETIRED_RULES = frozenset({'missing_relacion_familiar'})
 
@@ -88,7 +90,8 @@ def _scope_query(statement, model, proposal_id, rid):
 
 
 def _in_filter(item, residential_id):
-    return residential_id is None or residential_id in (item['residential_id'], item.get('other_residential_id'))
+    return (residential_id is None or residential_id == item['residential_id'] or
+            (item['kind'] == 'duplicate' and residential_id == item.get('other_residential_id')))
 
 
 def scan(db, user, *, proposal_id, residential_id, year, months, today):
@@ -109,8 +112,10 @@ def scan(db, user, *, proposal_id, residential_id, year, months, today):
     transfers = {(t.participant_id, t.from_residential_id, t.effective_date): t for t in db.scalars(
         select(ParticipantTransfer).where(ParticipantTransfer.participant_id.in_(linked_ids)))}
     found, representatives = {}, {}
+    by_stay = defaultdict(list)
 
-    def add(rule, title, actual, expected, *, records=(), session=None, priority='Alta', action=None):
+    def add(rule, title, actual, expected, *, records=(), session=None, priority='Alta', action=None,
+            transition=None):
         if session is not None:
             pid, residential, other = session.proposal_id, session.residential_id, None
             kind, identity, day = 'attendance', session.session_id, session.session_date
@@ -120,6 +125,10 @@ def scan(db, user, *, proposal_id, residential_id, year, months, today):
             kind = 'duplicate' if len(records) > 1 else 'record'
             identity = sorted(r['person_id'] for r in records) if kind == 'duplicate' else records[0]['id']
             day = None
+        if transition:
+            cycle, previous, current = transition
+            kind, other = 'grade', previous.residential_id
+            identity = [identity, cycle, other]
         key = _digest([pid, rule, identity])
         payload = dict(key=key, proposal_id=pid, residential_id=residential, other_residential_id=other,
             kind=kind, rule=rule, title=title, priority=priority, actual=actual, expected=expected,
@@ -130,6 +139,10 @@ def scan(db, user, *, proposal_id, residential_id, year, months, today):
             source_url='/ui/listado/'+str(session.session_id) if session else None,
             action=action or ('Corregir la sesión original y volver a revalidar.' if session else
                 'Revisar el expediente original y volver a revalidar. El historial de traslados se conserva.'))
+        if transition:
+            payload['source_url'] = (f'/ui/reports/progreso-estudiantil?participant_id={current.participant_id}'
+                                     f'&year={cycle}&compare=previous')
+            payload['grade_reports'] = [previous.report_id, current.report_id]
         # Display-only links and calculated ages are excluded from evidence fingerprints.
         fingerprint_expected = 'Nacimiento no posterior a la referencia' if rule == 'birth_future' else expected
         payload['fingerprint'] = _digest([rule, actual, fingerprint_expected, pid, residential, other,
@@ -154,6 +167,7 @@ def scan(db, user, *, proposal_id, residential_id, year, months, today):
             name=' '.join(_text(getattr(record,f)) for f in ('nombre','inicial','apellido_paterno','apellido_materno') if _text(getattr(record,f))),
             dob=dob.isoformat() if dob else None, age=age, age_date=cutoff.isoformat(),
             historical=historical, source_url=source_url)
+        by_stay[person.legacy_participant_id, record.proposal_id, record.residential_id].append((record, info))
         current = representatives.get((record.proposal_id, record.person_id))
         rank = (not historical, record.proposal_participant_id)
         if current is None or rank > current[0]:
@@ -188,6 +202,27 @@ def scan(db, user, *, proposal_id, residential_id, year, months, today):
                 add('profile_'+str(field.participant_profile_field_id),field.label+' sin registrar',
                     'Sin registrar','Campo adicional obligatorio: '+field.label,records=[info],priority='Media')
 
+    if user.role in {'user', 'supervisor', 'admin'}:
+        for cycle, previous, current in student_progress.grade_transitions(db, today, rid, linked_ids):
+            # The older grade may come from a different proposal. Attribute the finding
+            # to the actual enrollment at the time of the later grade, never to a file number.
+            candidates = by_stay.get((current.participant_id, current.proposal_id, current.residential_id), ())
+            month = date(current.report_year, current.report_month, 1)
+            eligible = [(stay, info) for stay, info in candidates
+                        if (not stay.valid_from or stay.valid_from.replace(day=1) <= month)
+                        and (not stay.valid_until or stay.valid_until > month)]
+            if not eligible:
+                continue
+            _, info = max(eligible, key=lambda pair: (pair[0].valid_from or date.min, pair[0].proposal_participant_id))
+            old, new = previous.grade_level, current.grade_level
+            add('grade_inconsistency', f'Revisar grado · {old}.º → {new}.º',
+                f'{cycle-1}–{cycle} · {old}.º ({previous.report_month:02}/{previous.report_year}) → '
+                f'{cycle}–{cycle+1} · {new}.º ({current.report_month:02}/{current.report_year})',
+                'Mismo grado o avance de un grado entre años escolares consecutivos.',
+                records=[info], transition=(cycle, previous, current),
+                action='Verifica ambos informes de notas con el facilitador. Corrige el informe de origen y revalida '
+                       'o solicita a supervisión que documente la excepción si el cambio es correcto.')
+
     groups = defaultdict(list)
     for _, record, info in representatives.values():
         if record.fecha_nacimiento and _text(record.nombre) and _text(record.apellido_paterno):
@@ -221,10 +256,13 @@ def scan(db, user, *, proposal_id, residential_id, year, months, today):
 def _saved(db,user,proposal_id,residential_id,year,months):
     query=_scope_query(select(DataValidationIssue),DataValidationIssue,proposal_id,scope_id(user))
     rid=scope_id(user)
+    if user.role not in {'user', 'supervisor', 'admin'}:
+        query=query.where(DataValidationIssue.kind!='grade')
     if rid is not None:
-        query=query.where(or_(DataValidationIssue.kind!='duplicate',DataValidationIssue.other_residential_id==rid))
+        query=query.where(or_(DataValidationIssue.kind.not_in(('duplicate','grade')),DataValidationIssue.other_residential_id==rid))
     if residential_id is not None:
-        query=query.where(or_(DataValidationIssue.residential_id==residential_id,DataValidationIssue.other_residential_id==residential_id))
+        query=query.where(or_(DataValidationIssue.residential_id==residential_id,
+                              and_(DataValidationIssue.kind=='duplicate',DataValidationIssue.other_residential_id==residential_id)))
     query=query.where(or_(DataValidationIssue.session_date.is_(None),and_(
         extract('year',DataValidationIssue.session_date)==year,extract('month',DataValidationIssue.session_date).in_(months))))
     return {r.issue_key:r for r in db.scalars(query)}
@@ -254,6 +292,7 @@ def review(db,user,proposal_id=None,residential_id=None,year=None,months=(),toda
         # A disappeared source retains evidence until explicit revalidation; no stale edit links.
         if not live:
             item['source_url']=None
+            item.pop('grade_reports', None)
             item['records']=[{**r,'source_url':None} for r in item['records']]
         result.append(item)
     result.sort(key=lambda r:(r['status'] not in OPEN,not r['overdue'],r['kind'],r['record_label'],r['rule']))
@@ -261,21 +300,26 @@ def review(db,user,proposal_id=None,residential_id=None,year=None,months=(),toda
     resmap={r.residential_id:r for r in db.scalars(select(Residential))}
     proposalmap={r.proposal_id:r for r in db.scalars(select(Proposal))}
     def names(row):
-        return ' / '.join(resmap[rid].name if rid in resmap else 'Sin residencial' for rid in
-            dict.fromkeys([row['residential_id']]+([row['other_residential_id']] if row['other_residential_id'] is not None else [])))
+        locations = [row['residential_id']]
+        if row['kind'] == 'duplicate' and row['other_residential_id'] is not None:
+            locations.append(row['other_residential_id'])
+        return ' / '.join(resmap[rid].name if rid in resmap else 'Sin residencial' for rid in dict.fromkeys(locations))
     for row in result:
         row['residential_name']=names(row)
         row['proposal_name']=proposalmap[row['proposal_id']].name if row['proposal_id'] in proposalmap else 'Propuesta no disponible'
         row['assignee_name']=('Supervisión' if row['assignee']=='supervision' else 'Facilitador · '+names(row)) if row['assignee'] else 'Sin asignar'
     residential_rows=[]
     # Shared duplicate pairs are displayed in each affected residential; global counters deduplicate.
-    ids=set(r['residential_id'] for r in opened)|{r['other_residential_id'] for r in opened if r['other_residential_id'] is not None}
+    ids=set(r['residential_id'] for r in opened)|{r['other_residential_id'] for r in opened
+        if r['kind']=='duplicate' and r['other_residential_id'] is not None}
     if residential_id is not None:
         ids.intersection_update({residential_id})
     for rid in sorted(ids,key=lambda n:(n is None,n or 0)):
-        group=[r for r in opened if rid==r['residential_id'] or (rid is not None and rid==r['other_residential_id'])]
+        group=[r for r in opened if rid==r['residential_id'] or
+               (r['kind']=='duplicate' and rid is not None and rid==r['other_residential_id'])]
         residential_rows.append(dict(id=rid,name=resmap[rid].name if rid in resmap else 'Sin residencial',open=len(group),
-            record=sum(r['kind']=='record' for r in group),attendance=sum(r['kind']=='attendance' for r in group),
+            record=sum(r['kind'] in ('record','grade') for r in group),grade=sum(r['kind']=='grade' for r in group),
+            attendance=sum(r['kind']=='attendance' for r in group),
             duplicate=sum(r['kind']=='duplicate' for r in group),unassigned=sum(not r['assignee'] for r in group),
             overdue=sum(r['overdue'] for r in group)))
     counts=dict(open=len(opened),records=len({p['person_id'] for r in opened for p in r['records']}),
@@ -364,7 +408,7 @@ def mutate(db,user,action,filters,*,targets=(),assignee=None,due_on=None,note=''
     for payload,stored in chosen.values():
         issue=_store(db,user,payload,stored)
         if action=='assign':
-            cross_residential = payload['kind']=='duplicate' and payload['residential_id']!=payload['other_residential_id']
+            cross_residential = payload['kind'] in ('duplicate','grade') and payload['residential_id']!=payload['other_residential_id']
             issue.status='review';issue.assignee='supervision' if cross_residential else assignee;issue.due_on=due_on
             label='Supervisión' if issue.assignee=='supervision' else 'Facilitador del residencial'
             _event(db,issue,user,'assigned',f'{label} · Fecha límite: {due_on.isoformat()}. '+note)

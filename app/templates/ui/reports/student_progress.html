@@ -91,12 +91,19 @@
           </select>
         </div>
         <input type="hidden" name="view" value="{{ 'student' if student else 'summary' }}">
+        <input type="hidden" name="compare" value="{{ compare }}">
         {% if student %}<input type="hidden" name="participant_id" value="{{ student.id }}">{% endif %}
         {% if focus is not none %}<input type="hidden" name="focus" value="{{ focus }}">{% endif %}
         <button class="institutional-report-button institutional-report-button--primary" type="submit">
           <i class="bi bi-funnel" aria-hidden="true"></i> Aplicar filtros
         </button>
       </form>
+      {% if late and (not student or student.late) %}
+      <div class="institutional-report-alert institutional-report-alert--info">
+        Cierre de 2025–2026 · Incluye las notas de la propuesta 2025-000094-B registradas en junio de 2026 como entrega tardía.
+        Se conservan las notas de mayo cuando están disponibles.
+      </div>
+      {% endif %}
       {% if not students %}
       <section class="sp-card"><h2>Sin estudiantes en este período</h2>
         <p>Selecciona otro año escolar, propuesta o residencial. Se consultan las entregas de agosto a mayo.</p>
@@ -124,6 +131,7 @@
             </div>
             <input type="hidden" name="year" value="{{ year }}">
             <input type="hidden" name="subject" value="{{ subject }}">
+            <input type="hidden" name="compare" value="{{ compare }}">
             {% if proposal_id %}<input type="hidden" name="proposal_id" value="{{ proposal_id }}">{% endif %}
             {% if global_view and site %}<input type="hidden" name="residential_id" value="{{ site }}">{% endif %}
           </form>
@@ -136,11 +144,41 @@
           <a class="sp-year" href="{{ url(year=row.year) }}" {% if row.year == year %}aria-current="true"{% endif %}>
             <strong>{{ row.year }}–{{ row.year + 1 }}</strong>
             <div class="sp-row"><b>{{ grade(row) }} grado</b>{{ result(row) }}</div>
-            <small>Último promedio · {{ row.stats.average_grade.last|grade_number }}</small>
+            <small>Último promedio · {{ row.stats.average_grade.last|grade_number }}{% if row.stats.average_grade.late %} · Entrega tardía de junio{% endif %}</small>
           </a>
           {% endfor %}
         </nav>
       </section>
+      {% if previous %}
+      <section class="sp-card sp-cross">
+        <div class="sp-row">
+          <div><span class="sp-kicker">Comparación entre años</span><h2>{{ subjects[subject] }}</h2></div>
+          {% if student.annual.change is not none %}
+          <strong class="sp-delta">{{ change(student.annual.change) }} puntos</strong>
+          {% else %}
+          <small>Falta una nota de esta materia para comparar.</small>
+          {% endif %}
+        </div>
+        {% for term in [previous, student] %}
+        <div class="sp-cross-row">
+          <div><strong>{{ term.year }}–{{ term.year + 1 }} · {{ grade(term) }} grado</strong>
+            <small>{{ term.metric.label }}</small>
+          </div>
+          <div class="sp-track" aria-hidden="true">{% if term.metric.last is not none %}<div style="width:{{ term.metric.last }}%"></div>{% endif %}</div>
+          <b>{{ term.metric.last|grade_number }}</b>
+        </div>
+        {% endfor %}
+        <small>Se compara la última nota disponible de cada año escolar. El cambio de grado se confirma por separado.</small>
+        {% if student.annual.review_grade %}
+        <strong class="sp-review">Revisar grado · El grado registrado bajó o avanzó más de un nivel.</strong>
+        {% endif %}
+      </section>
+      {% elif year-1 in years %}
+      <div class="institutional-report-alert institutional-report-alert--info">
+        Sin registro del año anterior para este estudiante con los filtros actuales.
+        {% if proposal_id %}<a class="sp-link" href="{{ url(proposal_id=none) }}">Ver todas las propuestas</a>{% endif %}
+      </div>
+      {% endif %}
       <div class="sp-detail">
         <section class="sp-card sp-evolution">
           <div class="sp-row"><div><span class="sp-kicker">Evolución de notas</span>
@@ -157,7 +195,7 @@
             <span class="sp-dot" style="left:{{ x }}%;top:{{ y }}%"><b>{{ n|grade_number }}</b></span>
             {% endfor %}
             {% for month, label in months.items() %}
-            <span class="sp-month {{ 'sp-delivered' if month in student.months }}" style="left:{{ loop.index0*100/9 }}%">{{ label }}</span>
+            <span class="sp-month {{ 'sp-delivered' if month in student.months }}" style="left:{{ loop.index0*100/9 }}%">{{ 'Cierre' if month == 5 and student.metric.late else label }}</span>
             {% endfor %}
           </div>
           {% else %}
@@ -165,17 +203,17 @@
           {% endif %}
           {% set stat = student.metric %}
           <div class="sp-metrics">
-            <div><small>Última nota{% if stat.points %} · {{ months[student.months[stat.points[-1][0]]] }}{% endif %}</small><b>{{ stat.last|grade_number }}</b></div>
+            <div><small>Última nota{% if stat.points %} · {{ stat.label }}{% endif %}</small><b>{{ stat.last|grade_number }}</b></div>
             <div><small>Desde la primera</small><b>{{ change(stat.change) }}</b></div>
             <div><small>Último cambio</small><b>{{ change(stat.recent) }}</b></div>
           </div>
-          {% if points|length == 1 %}<small>Hace falta otra nota para comparar.</small>{% endif %}
+          {% if points|length == 1 %}<small>Solo hay una nota de esta materia dentro de este año escolar.</small>{% endif %}
         </section>
         <section class="sp-card">
           <span class="sp-kicker">Agosto a mayo</span><h2>Notas por materia</h2>
           <div class="sp-scroll">
             <table class="sp-table sp-marks">
-              <thead><tr><th>Materia</th>{% for month in student.months %}<th>{{ months[month] }}</th>{% endfor %}<th>Cambio</th></tr></thead>
+              <thead><tr><th>Materia</th>{% for month in student.months %}<th>{{ 'Cierre' if month == 5 and student.late else months[month] }}</th>{% endfor %}<th>Cambio</th></tr></thead>
               <tbody>
                 {% for field, name in subjects.items() %}
                 {% set item = student.stats[field] %}
@@ -252,10 +290,19 @@
       {% else %}
       <section class="sp-card">
         <div class="sp-row">
-          <div><span class="sp-kicker">{{ 'Año en curso' if open_year else 'Cierre del año escolar' }} · {{ year }}–{{ year + 1 }}</span>
-            <h2>{{ 'Progreso en ' ~ subjects[subject]|lower if open_year else 'Promoción de grado' }}</h2></div>
+          <div><span class="sp-kicker">{{ 'Comparación entre años' if annual else 'Año en curso' if open_year else 'Cierre del año escolar' }} · {{ year }}–{{ year + 1 }}</span>
+            <h2>{{ subjects[subject] ~ ' · ' ~ (year-1) ~ '–' ~ year ~ ' frente a ' ~ year ~ '–' ~ (year+1) if annual else 'Progreso en ' ~ subjects[subject]|lower if open_year else 'Promoción de grado' }}</h2></div>
           <strong>{{ students|length }} estudiantes · {{ groups|length }} {{ 'residencial' if groups|length == 1 else 'residenciales' }}</strong>
         </div>
+        {% if can_compare %}
+        <nav class="sp-toggle mt-3" aria-label="Tipo de comparación">
+          <a href="{{ url(compare='within') }}" {% if not annual %}aria-current="page"{% endif %}>{{ 'Dentro del año' if open_year else 'Promoción de grado' }}</a>
+          <a href="{{ url(compare='previous') }}" {% if annual %}aria-current="page"{% endif %}>Frente al año anterior ({{ comparable }})</a>
+        </nav>
+        {% if annual %}<small>Última nota disponible de cada año. {{ comparable }} de {{ students|length }} estudiantes tienen ambas notas.</small>{% endif %}
+        {% elif proposal_id and year-1 in years %}
+        <small>Para comparar ciclos de propuestas distintas, selecciona <a href="{{ url(proposal_id=none, compare='previous') }}">Todas las propuestas</a>.</small>
+        {% endif %}
         {{ bar(distribution) }}
         <div class="sp-legend">
           {% for key,label,n in distribution %}<span class="sp-status sp-{{ key }}">{{ label }} <b>{{ n }}</b></span>{% endfor %}
@@ -269,7 +316,11 @@
           {% for rid, rows in groups.items() %}
           <a href="{{ url(focus=rid) }}#resumen" {% if rid == focus %}aria-current="true"{% endif %}>
             <strong>{{ sites[rid] }}</strong>
+            {% if annual %}
+            <small>{{ (rows|length) - breakdowns[rid][-1][2] }} de {{ rows|length }} con ambas notas</small>
+            {% else %}
             <small>{{ breakdowns[rid][0][2] }} de {{ rows|length }} {{ 'mejoraron' if open_year else 'pasaron de grado' }}</small>
+            {% endif %}
             {{ bar(breakdowns[rid]) }}
           </a>
           {% endfor %}
@@ -280,16 +331,19 @@
             <strong>{{ groups[focus]|length }} estudiantes</strong></div>
           <div class="sp-scroll">
             <table class="sp-table">
-              <thead><tr><th>Participante</th><th>Grado</th><th>Inicial</th><th>Última</th><th>Cambio</th><th>Resultado</th></tr></thead>
+              <thead><tr><th>Participante</th><th>Grado</th><th>{{ (year-1) ~ '–' ~ year if annual else 'Inicial' }}</th><th>{{ year ~ '–' ~ (year+1) if annual else 'Última' }}</th><th>Cambio</th><th>Resultado</th></tr></thead>
               <tbody>
               {% for row in groups[focus] %}
               {% set stat = row.metric %}
               <tr>
                 <th scope="row"><a href="{{ url(view='student', participant_id=row.id) }}">{{ row.name }} ›</a><small>{{ row.file or '—' }}</small></th>
-                <td>{{ grade(row) }}</td>
-                <td>{% if stat.points|length > 1 %}{{ stat.first|grade_number }}<small>{{ months[row.months[stat.points[0][0]]] }}</small>{% else %}—{% endif %}</td>
-                <td>{{ stat.last|grade_number }}{% if stat.points %}<small>{{ months[row.months[stat.points[-1][0]]] }}</small>{% endif %}</td>
-                <td>{{ change(stat.change) }}</td><td>{{ result(row) }}</td>
+                <td>
+                  {% if annual and row.annual.grade %}{{ grade(row.annual) }} → {% endif %}{{ grade(row) }}
+                  {% if annual and row.annual.review_grade %}<strong class="sp-review">Revisar grado</strong>{% endif %}
+                </td>
+                <td>{% if annual %}{{ row.annual.previous|grade_number }}<small>{{ row.annual.label }}</small>{% elif stat.points|length > 1 %}{{ stat.first|grade_number }}<small>{{ months[row.months[stat.points[0][0]]] }}</small>{% else %}—{% endif %}</td>
+                <td>{{ stat.last|grade_number }}{% if stat.points %}<small>{{ stat.label }}</small>{% endif %}</td>
+                <td>{{ change(row.annual.change if annual else stat.change) }}</td><td>{{ result(row) }}</td>
               </tr>
               {% endfor %}
               </tbody>
