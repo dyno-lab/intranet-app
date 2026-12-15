@@ -2,7 +2,7 @@
 {% block title %}Inicio{% endblock %}
 
 {% block content %}
-<link href="/static/css/faro-home-slideshow.css?v=20261113" rel="stylesheet">
+<link href="/static/css/faro-home-slideshow.css?v=20261215" rel="stylesheet">
 <link href="/static/css/faro-home-christmas.css?v=20261117" rel="stylesheet">
 <section class="home-dashboard">
   <div class="home-hero">
@@ -44,56 +44,77 @@
         </div>
         <div class="faro-home-slideshow__surface">
           <div class="faro-home-slideshow__frame" id="faro-home-photos">
-            <div class="faro-home-slideshow__backdrop" aria-hidden="true"></div>
-            {% for filename, description, width, height in [
-              ('01-dibujo.webp', 'Actividad de dibujo en grupo', 601, 436),
-              ('02-apoyo-escolar.webp', 'Acompañamiento en tareas en una mesa', 750, 536),
-              ('03-recreacion.webp', 'Actividad recreativa al aire libre', 699, 422),
-              ('04-taller-grupal.webp', 'Taller grupal en un salón', 927, 588),
-              ('05-participantes.webp', 'Fotografía de un grupo de participantes', 653, 475),
-              ('06-cancha.webp', 'Fotografía de un grupo en una cancha', 881, 770),
-              ('07-actividad-grupal.webp', 'Actividad grupal con materiales en una mesa', 650, 518),
-              ('08-encuentro.webp', 'Encuentro con mesas informativas en un salón', 1076, 606),
-              ('09-taller.webp', 'Taller con una presentación en pantalla', 807, 488),
-              ('10-1a-tutorias-villa-del-parque.webp', 'Tutorías en grupo en Villa del Parque', 1600, 1200),
-              ('11-1a-tutorias-brisas-del-mar.webp', 'Apoyo escolar en Brisas del Mar', 1600, 1200),
-              ('12-1a-arte-juan-ponce-de-leon.webp', 'Actividad de pintura en Juan Ponce de León', 852, 1136),
-              ('13-1a-recreacion-rafael-lopez-nussa.webp', 'Juegos recreativos en Rafael López Nussa', 1600, 1200),
-              ('14-2b-destrezas-manuel-hernandez.webp', 'Actividad educativa en Manuel Hernández', 1600, 1151),
-              ('15-2b-feria-empleo-orientacion.webp', 'Orientación en la feria de empleo', 1411, 1122),
-              ('16-2b-feria-empleo-atencion.webp', 'Atención a participantes en la feria de empleo', 1402, 1052),
-              ('17-2b-feria-empleo-participacion.webp', 'Participación en la feria de empleo', 1600, 901),
-              ('18-3c-taller-rafael-hernandez.webp', 'Taller grupal en Rafael Hernández', 1600, 1200),
-              ('19-3c-personas-y-lugares-seguros.webp', 'Taller sobre personas y lugares seguros', 1600, 1200),
-              ('20-3c-conecta-crea-transforma.webp', 'Actividad Conecta, crea y transforma', 1432, 1205),
-              ('21-4d-espejo-del-alma-exterior.webp', 'Actividad El espejo del alma al aire libre', 1600, 1200),
-              ('22-4d-espejo-del-alma-taller.webp', 'Taller El espejo del alma en un salón', 1600, 1200),
-              ('23-4d-arte-columbus-landing.webp', 'Taller de arte de otoño en Columbus Landing', 1600, 1200),
-              ('24-4d-arte-manuel-hernandez-el-carmen.webp', 'Participantes de Manuel Hernández y El Carmen mostrando sus trabajos de arte', 1600, 1058),
-              ('25-1a-tutorias-brisas-bella-vista.webp', 'Participante realizando tareas escolares en Brisas del Mar y Bella Vista', 1200, 1600),
-              ('26-1a-trabajo-educativo-ernesto-ramos.webp', 'Participante mostrando su trabajo educativo en Ernesto Ramos Antonini', 687, 948),
-              ('27-1a-juegos-grupales-rafael-lopez.webp', 'Juegos grupales en Rafael López Nussa', 1600, 1199),
-              ('28-2b-estudio-computadora-manuel-hernandez.webp', 'Actividad educativa con computadora en Manuel Hernández', 1055, 1600),
-              ('29-2b-destrezas-ocupacionales.webp', 'Participante presentando su trabajo en un taller de destrezas ocupacionales', 1200, 1600),
-              ('30-2b-charla-feria-empleo.webp', 'Charla para participantes de la feria de empleo', 1200, 1600),
-              ('31-2b-orientacion-servicios-feria.webp', 'Orientación sobre servicios en la feria de empleo', 1485, 1114),
-              ('32-3c-lugares-seguros-columbus.webp', 'Taller sobre personas y lugares seguros en Columbus Landing', 1600, 1201),
-              ('33-3c-actividad-civica-exterior.webp', 'Participante en una actividad de conciencia cívica al aire libre', 1200, 1600),
-              ('34-3c-responsabilidad-social-exterior.webp', 'Actividad de responsabilidad social al aire libre', 1200, 1600),
-              ('35-3c-conecta-crea-grupo.webp', 'Trabajo grupal en la actividad Conecta, crea y transforma', 1143, 1600),
-              ('36-3c-espejo-alma-villa-parque.webp', 'Taller El espejo del alma en Villa del Parque', 1201, 1600),
-              ('37-4d-taller-ernesto-ramos-la-ceiba.webp', 'Taller para participantes de Ernesto Ramos Antonini y La Ceiba', 1600, 1200),
-              ('38-4d-arte-otono-participante.webp', 'Participante mostrando su pintura de otoño en Columbus Landing', 1050, 1600),
-              ('39-4d-arte-hojas-participante.webp', 'Participante mostrando su trabajo de arte con hojas secas', 1060, 1600),
-              ('40-4d-arte-grupal-manuel-hernandez.webp', 'Taller de arte en grupo de Manuel Hernández y El Carmen', 1531, 1021)
+            {% set faro_photos = [
+              ('nov2026-1a-106.webp', 'Grupo de participantes frente a un mural en Rafael López Nussa', 1067, 800),
+              ('nov2026-4d-048.webp', 'Taller de pintura de calabazas en Arístides Chavier', 1067, 800),
+              ('nov2026-3c-005.webp', 'Facilitadores acompañan al grupo en un taller de autoconocimiento', 1067, 800),
+              ('nov2026-1a-067.webp', 'Participantes arman banderas de Puerto Rico en la cancha de Columbus Landing', 1067, 800),
+              ('nov2026-4d-032.webp', 'Participante muestra su trabajo sobre la gratitud en Manuel Hernández', 600, 800),
+              ('nov2026-1a-004.webp', 'Estudiante muestra su dibujo en una tutoría de Rafael Hernández', 1000, 800),
+              ('nov2026-4d-013.webp', 'Encuentro grupal sobre la gratitud y la felicidad', 1280, 591),
+              ('nov2026-2b-006.webp', 'Orientación sobre cómo generar ingresos con las redes sociales', 1067, 800),
+              ('nov2026-1a-060.webp', 'Ejercicios de estiramiento en la cancha de Rafael López Nussa', 1067, 800),
+              ('nov2026-4d-024.webp', 'Dos participantes muestran sus manualidades en Rafael Hernández', 600, 800),
+              ('nov2026-3c-010.webp', 'Participante coloca una figura en el mural del taller de autoconocimiento', 574, 800),
+              ('nov2026-1a-016.webp', 'Lectura en grupo durante las tutorías de Brisas del Mar', 600, 800),
+              ('nov2026-4d-027.webp', 'Taller de expresión socioemocional en Columbus Landing', 1067, 800),
+              ('nov2026-1a-027.webp', 'Tutoría con materiales de colores en Villa del Parque', 1067, 800),
+              ('nov2026-4d-030.webp', 'Participante presenta su creación en Manuel Hernández', 600, 800),
+              ('nov2026-3c-006.webp', 'Participante escribe en una figura de papel durante el taller', 584, 800),
+              ('nov2026-1a-055.webp', 'Participantes en la salida de una carrera en Brisas del Mar', 1067, 800),
+              ('nov2026-4d-007.webp', 'Participantes crean mensajes de gratitud con materiales de colores', 370, 800),
+              ('nov2026-2b-004.webp', 'Facilitadora presenta los pasos para prepararse para una entrevista de trabajo', 1067, 800),
+              ('nov2026-1a-035.webp', 'Estudiante muestra una bandera de Cataño en Arístides Chavier', 600, 800),
+              ('nov2026-4d-045.webp', 'Juegos de mesa en Rafael López Nussa', 1280, 720),
+              ('nov2026-1a-072.webp', 'Juego en equipo al aire libre en Manuel Hernández', 1087, 800),
+              ('nov2026-4d-023.webp', 'Participante muestra su manualidad de gratitud en Rafael Hernández', 529, 800),
+              ('nov2026-3c-008.webp', 'Grupo completa una actividad escrita con el apoyo de una facilitadora', 1067, 800),
+              ('nov2026-1a-012.webp', 'Estudiantes trabajan en sus tareas en Brisas del Mar', 1067, 800),
+              ('nov2026-4d-054.webp', 'Juego al aire libre en Columbus Landing', 1067, 800),
+              ('nov2026-1a-079.webp', 'Participante corre en la actividad La ruta de la gratitud en Ernesto Ramos Antonini', 775, 800),
+              ('nov2026-4d-018.webp', 'Grupo trabaja con materiales de arte en Rafael Hernández', 1280, 592),
+              ('nov2026-2b-008.webp', 'Participante muestra su diploma durante una actividad de incentivo educativo', 225, 300),
+              ('nov2026-1a-045.webp', 'Participantes trabajan en equipo en el taller de arte de Leonardo Santiago', 600, 800),
+              ('nov2026-4d-047.webp', 'Grupo celebra al finalizar los juegos tradicionales en Bella Vista', 989, 800),
+              ('nov2026-3c-012.webp', 'Facilitadora dirige un taller de gratitud y felicidad con apoyo de una proyección', 1066, 800),
+              ('nov2026-1a-065.webp', 'Participantes forman una ronda en la cancha de Rafael López Nussa', 1067, 800),
+              ('nov2026-4d-037.webp', 'Taller de manualidades en grupo en Leonardo Santiago', 525, 800),
+              ('nov2026-1a-025.webp', 'Estudiante practica la escritura en Rafael Hernández', 634, 800),
+              ('nov2026-4d-015.webp', 'Participantes siguen una presentación sobre la gratitud', 1280, 673),
+              ('nov2026-3c-011.webp', 'Participante completa el mural de figuras de otoño', 600, 800),
+              ('nov2026-1a-096.webp', 'Grupo de participantes junto al parque de pelota en Columbus Landing', 800, 800),
+              ('nov2026-4d-042.webp', 'Facilitadora acompaña una actividad de arte en Villa del Parque', 582, 800),
+              ('nov2026-1a-033.webp', 'Actividad educativa en grupo en Arístides Chavier', 1066, 800),
+              ('nov2026-4d-025.webp', 'Participante comparte su trabajo en el taller de Columbus Landing', 600, 800),
+              ('nov2026-2b-007.webp', 'Participantes dialogan durante el taller de preparación para entrevistas', 1067, 800),
+              ('nov2026-1a-070.webp', 'Grupo arma una bandera de Puerto Rico al aire libre en Manuel Hernández', 600, 800),
+              ('nov2026-4d-043.webp', 'Encuentro de participantes en el salón de Rafael López Nussa', 1280, 701),
+              ('nov2026-3c-009.webp', 'Orientación en un grupo pequeño durante un taller de autoconocimiento', 600, 800),
+              ('nov2026-1a-076.webp', 'Actividad deportiva en la cancha de La Ceiba', 1068, 800),
+              ('nov2026-4d-034.webp', 'Participante presenta un mensaje de gratitud en Manuel Hernández', 600, 800),
+              ('nov2026-1a-047.webp', 'Estudiantes preparan un proyecto de arte en Ernesto Ramos Antonini', 744, 800),
+              ('nov2026-4d-050.webp', 'Participantes se reúnen para los juegos tradicionales en Manuel Hernández', 1067, 800),
+              ('nov2026-3c-004.webp', 'Grupo realiza ejercicios de reflexión con dos facilitadores', 1067, 800),
+              ('nov2026-1a-057.webp', 'Juego en equipo en el patio de Brisas del Mar', 1067, 800),
+              ('nov2026-4d-020.webp', 'Participantes comparten materiales en una mesa de trabajo en Rafael Hernández', 600, 800),
+              ('nov2026-1a-098.webp', 'Foto de grupo al finalizar La ruta de la gratitud en Leonardo Santiago', 1066, 800),
+              ('nov2026-4d-026.webp', 'Participante comparte una manualidad de colores en Columbus Landing', 600, 800),
+              ('nov2026-2b-005.webp', 'Grupo observa una presentación sobre entrevistas de trabajo', 1067, 800),
+              ('nov2026-1a-084.webp', 'Inicio de un recorrido con conos en Bella Vista', 600, 800),
+              ('nov2026-4d-049.webp', 'Taller grupal de manualidades en Arístides Chavier', 1067, 800),
+              ('nov2026-3c-007.webp', 'Participante colorea una hoja de trabajo sobre sus cualidades', 652, 800),
+              ('nov2026-1a-101.webp', 'Juego en la cancha al aire libre de Valles de Guayama', 587, 330),
+              ('nov2026-4d-039.webp', 'Grupo elabora mensajes de gratitud en Villa del Parque', 529, 800)
             ] %}
+            <div class="faro-home-slideshow__backdrop" aria-hidden="true" style="background-image: url('/static/img/faro-home/{{ faro_photos[0][0] }}')"></div>
+            {% for filename, description, width, height in faro_photos %}
             <img class="faro-home-slideshow__photo" src="/static/img/faro-home/{{ filename }}" width="{{ width }}" height="{{ height }}" alt="Foto {{ loop.index }} de {{ loop.length }}: {{ description }}" decoding="async" {% if loop.first %}fetchpriority="high"{% else %}hidden{% endif %}>
             {% endfor %}
           </div>
           <div class="faro-home-slideshow__footer">
             <span class="faro-home-slideshow__name">Faro de Esperanza</span>
             <span class="faro-home-slideshow__controls" hidden>
-              <span class="faro-home-slideshow__count" data-slideshow-count>1 / 40</span>
+              <span class="faro-home-slideshow__count" data-slideshow-count>1 / {{ faro_photos|length }}</span>
               <button class="faro-home-slideshow__button" type="button" data-slideshow-previous aria-label="Foto anterior" aria-controls="faro-home-photos"><i class="bi bi-chevron-left" aria-hidden="true"></i></button>
               <button class="faro-home-slideshow__button" type="button" data-slideshow-toggle aria-label="Pausar presentación" aria-pressed="false" aria-controls="faro-home-photos"><i class="bi bi-pause-fill" aria-hidden="true"></i></button>
               <button class="faro-home-slideshow__button" type="button" data-slideshow-next aria-label="Foto siguiente" aria-controls="faro-home-photos"><i class="bi bi-chevron-right" aria-hidden="true"></i></button>

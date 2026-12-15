@@ -31,7 +31,8 @@
 .faro-home-slideshow .faro-home-slideshow__backdrop {
   position: absolute;
   inset: -15%;
-  background: url('/static/img/faro-home/01-dibujo.webp') center / cover;
+  background-position: center;
+  background-size: cover;
   filter: blur(20px);
   opacity: .32;
   pointer-events: none;
