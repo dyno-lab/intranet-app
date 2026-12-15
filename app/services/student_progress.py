@@ -1,9 +1,13 @@
 """Student progress from Faro's monthly grade deliveries, never carried forward."""
 from collections import defaultdict
 from datetime import date
+from hashlib import sha256
+import json
 
 from sqlalchemy import and_, or_, select
 
+from app.helpers.report_selection import ids
+from app.models.data_validation import DataValidationIssue
 from app.models.participant import Participant
 from app.models.person import Person
 from app.models.proposal import Proposal
@@ -75,7 +79,7 @@ def available_reports(today, residential_id):
         Report.report_year * 12 + Report.report_month <= today.year * 12 + today.month,
     ]
     if residential_id is not None:
-        criteria.append(Report.residential_id == residential_id)
+        criteria.append(Report.residential_id.in_(ids(residential_id)))
     return criteria
 
 
@@ -105,7 +109,7 @@ def deliveries(db, today, residential_id, *, year=None, proposal_id=None, partic
     if year is not None:
         criteria.append(cycle_filter(year))
     if proposal_id is not None:
-        criteria.append(Report.proposal_id == proposal_id)
+        criteria.append(Report.proposal_id.in_(ids(proposal_id)))
     if participant_id is not None:
         criteria.append(Item.participant_id == participant_id)
     return db.execute(
@@ -156,9 +160,10 @@ def summarize(rows, subject, year, today):
         label = "Jun 2026 · tardía" if key in late_fields else (
             f"{MONTHS[month]} {year if month >= 8 else year + 1}" if month else "Sin nota")
         summaries[key] = dict(marks=marks, label=label, late=key in late_fields, **stat)
-    grade = next((row.grade_level for row in reversed(rows) if row.grade_level), None)
+    source = next((row for row in reversed(rows) if row.grade_level), None)
+    grade = source.grade_level if source else None
     return dict(id=latest.participant_id, name=" ".join(s for s in name if s) or "Expediente histórico",
-                file=file_number, grade=grade, site=latest.residential_id or 0, year=year,
+                file=file_number, grade=grade, grade_source=source, site=latest.residential_id or 0, year=year,
                 months=list(months), late=any(r.report_month == 6 for r in rows), stats=summaries,
                 overlap=len({row.report_month for row in rows}) < len(rows),
                 status="open" if is_open(year, today) else "pending",
@@ -177,6 +182,28 @@ def grade_needs_review(before, after):
     """A repeated grade is not evidence of a mistake. K, EE and blanks lack a numeric step."""
     return bool(before and after and before.isdecimal() and after.isdecimal()
                 and int(after) - int(before) not in (0, 1))
+
+
+def grade_reference(year, previous, current):
+    # Identify the academic transition, not a monthly delivery, name or reusable file number.
+    values = [current.participant_id, year, previous.proposal_id, previous.residential_id,
+              previous.grade_level, current.proposal_id, current.residential_id, current.grade_level]
+    return sha256(json.dumps(values).encode()).hexdigest()
+
+
+def apply_exam_promotions(db, students, site):
+    reviews = {r["annual"]["grade_ref"]: r["annual"] for r in students if r["annual"]["review_grade"]}
+    if not reviews:
+        return
+    query = select(DataValidationIssue.evidence_json).where(
+        DataValidationIssue.kind == "grade", DataValidationIssue.status == "justified")
+    if site is not None:
+        query = query.where(DataValidationIssue.residential_id.in_(ids(site)),
+                            DataValidationIssue.other_residential_id.in_(ids(site)))
+    for evidence in db.scalars(query):
+        data = json.loads(evidence)
+        if data.get("exam_confirmed") and data.get("grade_ref") in reviews:
+            reviews[data["grade_ref"]].update(review_grade=False, exam_confirmed=True)
 
 
 def grade_transitions(db, today, residential_id, linked_ids):
@@ -210,7 +237,9 @@ def compare_years(students, previous):
         old_grade = before["grade"] if before else None
         new_grade = row["grade"]
         review = grade_needs_review(old_grade, new_grade)
+        ref = grade_reference(row["year"], before["grade_source"], row["grade_source"]) if review else None
         row["annual"] = dict(previous=initial, current=latest, review_grade=review,
+                             grade_ref=ref, exam_confirmed=False,
                              label=metric["label"] if metric else "Sin nota",
                              grade=old_grade,
                              **comparison([initial, latest]))
@@ -253,7 +282,7 @@ def decisions(db, students, *, year=None, participant_id=None, site=None):
     if participant_id is not None:
         query = query.where(SchoolOutcome.participant_id == participant_id)
     if site is not None:
-        query = query.where(SchoolOutcome.residential_id == site)
+        query = query.where(SchoolOutcome.residential_id.in_(ids(site)))
     latest = {}
     for event in db.scalars(query.order_by(SchoolOutcome.revision)):
         latest[(event.participant_id, event.school_year)] = event

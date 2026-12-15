@@ -1,0 +1,29 @@
+{% macro checks(name, title, choices, selection) %}
+<fieldset class="faro-checks institutional-report-filter" data-check-group>
+  <legend>{{ title }}</legend>
+  {% if choices %}
+  <input type="hidden" name="required_group" value="{{ name }}">
+  {% if choices|length > 1 %}
+  <label class="institutional-report-check faro-all" hidden>
+    <input type="checkbox" data-check-all>
+    <span>{{ 'Todos los residenciales' if name == 'residential_id' else 'Todas las propuestas' }}</span>
+  </label>
+  {% endif %}
+  <div class="institutional-report-proposal-options">
+    {% for key, label in choices %}
+    <label class="institutional-report-check">
+      <input type="checkbox" name="{{ name }}" value="{{ key }}" {% if not selection or key in selection %}checked{% endif %}>
+      <span>{{ label }}</span>
+    </label>
+    {% endfor %}
+  </div>
+  {% else %}
+  <small>Sin opciones disponibles</small>
+  {% endif %}
+</fieldset>
+{% endmacro %}
+
+{% macro keep(proposal_ids, site_ids, site_field='residential_id') %}
+{% for value in proposal_ids %}<input type="hidden" name="proposal_id" value="{{ value }}">{% endfor %}
+{% for value in site_ids %}<input type="hidden" name="{{ site_field }}" value="{{ value }}">{% endfor %}
+{% endmacro %}

@@ -145,3 +145,10 @@
   .sp-table :is(th,td) { padding: .65rem .45rem; }
   .sp-identity { overflow-wrap: anywhere; }
 }
+.sp-report .sp-return { display: flex; flex-wrap: wrap; gap: .65rem; }
+.sp-report .sp-return a, .sp-cross .institutional-report-button--secondary { border: 1px solid var(--sp-line); }
+.sp-report .sp-filters { align-items: start; }
+.sp-report .sp-filters > button { margin-top: 1.75rem; }
+.sp-report .sp-table tr:target { background-color: #e7f6f4; scroll-margin-top: 7rem; }
+.sp-exam { display: block; margin-top: .3rem; color: #087260; font-size: .9rem; }
+@media(max-width:1100px) { .sp-report .sp-filters > button { margin-top: 0; } }

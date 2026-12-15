@@ -26,6 +26,18 @@ presupuestaria sigue siendo el prototipo independiente existente.
   La revisión abarca el historial, independientemente del filtro de asistencias.
   En el detalle se pueden abrir Progreso estudiantil y los dos informes de notas.
   La alerta no cambia el grado ni confirma una promoción.
+- En un avance de más de un grado, supervisión o administración con acceso a
+  Automatizaciones puede marcar **Promoción por examen** después de verificar
+  el caso. El hallazgo pasa a **Justificado** y conserva usuario, fecha, grados
+  y observación opcional. La ficha y el resumen anual de Progreso estudiantil
+  muestran la confirmación. El resultado de cierre de mayo se gestiona aparte.
+  Una nueva entrega con los mismos grados, años, propuestas y residenciales
+  conserva la justificación. Un cambio que siga siendo inconsistente requiere
+  otra revisión. La opción no aplica a descensos.
+- Los filtros de propuestas y residenciales admiten varias casillas. La vista
+  local conserva su único residencial autorizado. **Volver al listado** restaura
+  los filtros y **Volver al hallazgo** regresa al detalle de origen cuando se
+  consulta la ficha desde Validación.
 - Se revisan expediente, nombre, primer apellido, género válido, nacimiento faltante
   o posterior a la fecha de referencia, y edades calculadas mayores de 120 años.
   No existe un campo independiente de edad: se calcula desde el nacimiento.

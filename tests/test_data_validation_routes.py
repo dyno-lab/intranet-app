@@ -43,6 +43,112 @@ class DataValidationRoutes(unittest.TestCase):
         tokens=re.findall('name="targets" value="([^"]+)"',response.text)
         return response,dict(**self.params,csrf_token=csrf,targets=tokens[0])
 
+    def test_exam_promotion_audited_only_for_verified_upward_jump(self):
+        before, current = self.source.grade_pair()
+        params = {**self.params, 'kind': 'grade', 'view': 'records', 'months': [9, 10]}
+        page = self.client.get(self.url, params=params)
+        row = page.context['rows'][0]['first']
+        detail = self.client.get(self.url, params={**params, 'finding': row['key']})
+        self.assertIn('Promoción por examen', detail.text)
+        self.assertIn('Volver al listado', detail.text)
+        form = dict(**params, targets=row['token'], csrf_token=page.context['csrf_token'])
+        self.assertEqual(self.client.post(self.url+'/exam', data=form).status_code, 422)
+        form.update(verified='yes', note='Confirmado por la escuela')
+        self.user.role = 'user'
+        self.db.commit()
+        self.assertEqual(self.client.post(self.url+'/exam', data=form).status_code, 403)
+        self.user.role = 'supervisor'
+        self.db.commit()
+        result = self.client.post(self.url+'/exam', data=form)
+        self.assertEqual(result.status_code, 200)
+        self.assertEqual(result.context['group_total'], 0)
+        self.assertEqual(result.context['filters']['months'], (9, 10))
+        saved = self.db.get(DataValidationIssue, row['key'])
+        self.assertEqual(saved.status, 'justified')
+        self.assertIn('Promoción por examen', saved.justification)
+        event = self.db.scalar(select(DataValidationEvent).where(DataValidationEvent.kind == 'exam_promotion'))
+        self.assertEqual(event.actor_user_id, self.user.user_id)
+        self.assertIn('Confirmado por la escuela', event.message)
+        self.assertEqual((before.grade_level, current.grade_level), ('7','9'))
+        self.assertEqual(self.client.post(self.url+'/exam', data=form).status_code, 409)
+        self.client.post(self.url+'/revalidate', data=form)
+        justified = self.client.get(self.url, params={**params, 'status':'justified'})
+        self.assertTrue(justified.context['rows'][0]['first']['exam_confirmed'])
+        current.grade_level = '5'
+        self.db.commit()
+        row = self.client.get(self.url, params=params).context['rows'][0]['first']
+        self.assertEqual(row['status'], 'pending')
+        self.assertFalse(row.get('exam_confirmed'))
+        self.assertEqual(self.client.post(self.url+'/exam', data={**form,'targets':row['token']}).status_code,422)
+
+    def test_exam_from_student_and_later_delivery_of_same_grade(self):
+        from app.api.routes import student_progress as progress
+        from app.models.school_grade_report import SchoolGradeReport
+        from app.models.school_grade_report_item import SchoolGradeReportItem
+        from app.models.school_outcome import SchoolOutcome
+        from unittest.mock import patch
+        SchoolOutcome.__table__.create(self.f.engine, checkfirst=True)
+        self.client.app.include_router(progress.router, prefix='/ui/reports')
+        _, latest = self.source.grade_pair()
+        params = dict(participant_id=self.f.participant.participant_id, year=2026,
+                      subject='math_grade', compare='previous')
+        student = self.client.get(progress.PATH, params=params)
+        self.assertEqual(student.status_code, 200)
+        detail = self.client.get(student.context['review_url'])
+        self.assertIn('Volver al estudiante', detail.text)
+        form = {**self.params, 'verified':'yes', 'targets':detail.context['detail']['token'],
+                'csrf_token':detail.context['csrf_token'], 'back':detail.context['back']}
+        result = self.client.post(self.url+'/exam', data=form)
+        self.assertEqual(result.url.path, progress.PATH)
+        self.assertEqual(result.context['subject'], 'math_grade')
+        self.assertIn('Promoción por examen confirmada', result.text)
+        self.assertNotIn('Revisar grado', result.text)
+        next_report = SchoolGradeReport(proposal_id=self.f.proposal.proposal_id,
+                                        residential_id=self.f.a.residential_id, report_year=2027, report_month=1)
+        self.db.add(next_report)
+        self.db.flush()
+        item = SchoolGradeReportItem(report_id=next_report.report_id, participant_id=latest.participant_id,
+                                     grade_level=latest.grade_level)
+        self.db.add(item)
+        self.db.commit()
+        self.source.filters['today'] = date(2027,1,31)
+        self.assertTrue(self.source.issue('grade_inconsistency')['exam_confirmed'])
+        routes.service.mutate(self.db,self.user,'revalidate',self.source.filters)
+        self.db.commit()
+        with patch.object(progress, 'local_today', return_value=date(2027,1,31)):
+            self.assertIn('Promoción por examen confirmada', self.client.get(progress.PATH,params=params).text)
+            item.grade_level='10'
+            self.db.commit()
+            self.assertIn('Revisar grado', self.client.get(progress.PATH,params=params).text)
+            self.assertEqual(self.source.issue('grade_inconsistency')['status'],'pending')
+
+    def test_check_filters_preserve_scope_in_grade_detail(self):
+        before, _ = self.source.grade_pair()
+        from app.models.school_grade_report import SchoolGradeReport
+        prior = self.db.get(SchoolGradeReport, before.report_id).proposal_id
+        params = {**self.params, 'proposal_id':[prior, self.f.proposal.proposal_id],
+                  'residential_id':[self.f.a.residential_id,self.f.b.residential_id], 'kind':'grade'}
+        page = self.client.get(self.url, params=params)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('type="checkbox" name="proposal_id"', page.text)
+        self.assertIn('type="checkbox" name="residential_id"', page.text)
+        row = page.context['rows'][0]['first']
+        link = page.context['link'](finding=row['key'])
+        self.assertEqual(link.count('proposal_id='), 2)
+        self.assertEqual(link.count('residential_id='), 2)
+        detail = self.client.get(link)
+        self.assertIn('back=', detail.text)
+        from urllib.parse import parse_qs, urlsplit
+        back = parse_qs(urlsplit(detail.context['detail']['progress_url']).query)['back'][0]
+        restored = self.client.get(back)
+        self.assertEqual(restored.context['detail']['key'], row['key'])
+        self.assertEqual(restored.context['filters'], detail.context['filters'])
+        self.assertEqual(restored.context['kind'], 'grade')
+        self.user.role = 'user'
+        self.db.commit()
+        params['residential_id'].reverse()
+        self.assertEqual(self.client.get(self.url, params=params).status_code,403)
+
     def test_grade_filter_links_to_progress_and_both_reports(self):
         before, current = self.source.grade_pair()
         params = {**self.params, 'kind': 'grade', 'view': 'records'}

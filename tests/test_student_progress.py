@@ -49,7 +49,7 @@ class StudentProgressTests(unittest.TestCase):
         self.addCleanup(self.engine.dispose)
         metadata = MetaData()
         models = (progress.Proposal, progress.Residential, progress.Report, progress.Item,
-                  progress.Participant, progress.Snapshot, progress.Person, UserResidential)
+                  progress.Participant, progress.Snapshot, progress.Person, UserResidential, progress.DataValidationIssue)
         tables = {model.__tablename__: Table(model.__tablename__, metadata, *[
             Column(column.name, column.type, primary_key=column.primary_key)
             for column in model.__table__.columns]) for model in models}
@@ -176,6 +176,43 @@ class StudentProgressTests(unittest.TestCase):
         self.assertEqual(self.page(participant_id=1, proposal_id=1).context["student"]["metric"]["recent"], -3)
         self.assertEqual(self.page(participant_id=1, subject="elective_1_grade").context["student"]["metric"]["change"], -16)
         self.assertIn("Sin notas registradas", self.page(participant_id=4).text)
+
+    def test_check_filters_and_return_to_selected_student(self):
+        self.user.role = "supervisor"
+        params = dict(proposal_id=[1,2], residential_id=[1,2], subject="math_grade", focus=2)
+        summary = self.page(**params)
+        self.assertIn('type="checkbox" name="proposal_id"', summary.text)
+        self.assertIn('type="checkbox" name="residential_id"', summary.text)
+        self.assertEqual(len(summary.context["students"]), 4)
+        student = self.page(**params, participant_id=2)
+        back = student.context["list_url"]
+        self.assertIn("Volver al listado", student.text)
+        self.assertTrue(back.endswith("#estudiante-2"))
+        self.assertEqual(back.count("proposal_id="), 2)
+        self.assertEqual(back.count("residential_id="), 2)
+        returned = self.client.get(back)
+        self.assertEqual(returned.context["subject"], "math_grade")
+        self.assertEqual(returned.context["focus"], 2)
+        self.assertIsNone(returned.context["student"])
+        self.assertNotIn("https://example.org", self.page(participant_id=2,back="https://example.org").text)
+        self.client.get("/test/site")
+        self.assertEqual(self.client.get(routes.PATH+"?residential_id=2&residential_id=1").status_code,403)
+
+    def test_return_to_original_filters_after_switching_year_and_saving(self):
+        self.user.role = "supervisor"
+        summary = self.page(view="summary", year=2026, focus=1, compare="previous", subject="math_grade",
+                            proposal_id=[1,2], residential_id=[1,2])
+        origin = summary.context["summary_url"]
+        student = self.page(view="student", participant_id=1, year=2025, origin=origin)
+        result = self.post(student.context["csrf_token"], selected_site=[1,2], proposal_id=[1,2],
+                           subject="math_grade", compare="previous", origin=origin)
+        self.assertEqual(result.status_code, 303)
+        returned = self.client.get(result.headers["location"])
+        self.assertEqual(returned.context["list_url"], origin + "#estudiante-1")
+        self.assertEqual(returned.context["proposal_ids"], (1,2))
+        self.assertEqual(returned.context["site_ids"], (1,2))
+        self.assertEqual(self.client.get(returned.context["list_url"]).context["year"], 2026)
+        self.assertEqual(self.client.get(routes.PATH+"?required_group=proposal_id").status_code,422)
 
     def test_supervision_counts_once_and_honors_active_site(self):
         self.user.role = "supervisor"

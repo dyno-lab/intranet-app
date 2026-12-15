@@ -11,6 +11,7 @@ from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 from app.api.deps import get_db
+from app.helpers.report_selection import PROGRESS, ids, return_link, selected
 from app.core.platform_permissions import ACCESS_AUTOMATION, require_platform_permission
 from app.core.residential_scope import require_faro_access
 from app.models.user import User
@@ -25,7 +26,8 @@ from app.services.participant_courses import MONTHS
 router=APIRouter(prefix=service.URL,dependencies=[Depends(require_platform_permission(ACCESS_AUTOMATION))])
 templates=Jinja2Templates(directory='app/templates')
 HEADERS={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}
-RESULTS={'assigned':'Seguimiento guardado. El hallazgo permanece abierto hasta corregir y revalidar.',
+RESULTS={'exam':'Promoción por examen confirmada. Se guardó la justificación en el historial del hallazgo.',
+         'assigned':'Seguimiento guardado. El hallazgo permanece abierto hasta corregir y revalidar.',
          'justified':'Excepción documentada. Se conservará el historial de la revisión.',
          'revalidated':'Revalidación completada. Los hallazgos corregidos se actualizaron y las inconsistencias continúan abiertas.'}
 
@@ -43,7 +45,7 @@ def filters_from(values):
         months=tuple(sorted({int(str(v).strip()) for v in raw if str(v).strip()})) or (previous.month,)
     except ValueError as exc:
         raise HTTPException(422,'Selecciona meses válidos.') from exc
-    return dict(proposal_id=integer('proposal_id'),residential_id=integer('residential_id'),
+    return dict(proposal_id=selected(values,'proposal_id'),residential_id=selected(values,'residential_id'),
                 year=integer('year',previous.year),months=months)
 
 
@@ -138,6 +140,12 @@ def page(request,db,user,filters,*,navigation=None,error=None,status_code=200):
     kind=navigation['kind'];state=navigation['status'];screen=navigation['view']
     detail=None;events=[];record_findings=[];session_findings=[]
     finding=query.get('finding')
+    back = return_link(query.get('back'), PROGRESS)
+    if not finding and query.get('grade_ref'):
+        finding = next((r['key'] for r in view['findings'] if r.get('grade_ref') == query['grade_ref']
+                        and r['source_present']), None)
+        if not finding:
+            error = 'No hay una alerta vigente para ese cambio de grado en tu alcance. Revisa los filtros de la ficha.'
     if finding:
         detail=next((r for r in view['findings'] if r['key']==finding),None)
         if detail is None:raise HTTPException(404,'Hallazgo no encontrado en el alcance autorizado.')
@@ -154,6 +162,8 @@ def page(request,db,user,filters,*,navigation=None,error=None,status_code=200):
     extra=dict(kind=kind,status=state,view=screen,page=number)
     def link(**changes):return url_for(filters,**{**extra,**changes})
     if detail:
+        if detail['kind']=='grade' and detail['source_url']:
+            detail['progress_url'] = detail['source_url'] + '&' + urlencode({'back': link(finding=finding)})
         events=list(db.scalars(select(DataValidationEvent).where(DataValidationEvent.issue_key==finding)
                               .order_by(DataValidationEvent.event_id.desc()).limit(50)))
         for record in detail['records']:
@@ -164,13 +174,18 @@ def page(request,db,user,filters,*,navigation=None,error=None,status_code=200):
     rid=service.scope_id(user)
     res_query=select(Residential).order_by(Residential.name)
     if rid is not None:res_query=res_query.where(Residential.residential_id==rid)
+    residentials=list(db.scalars(res_query))
+    proposal_choices = [(p.proposal_id, p.name + (' · Finalizada' if p.status=='finalized' else
+                         ' · Inactiva' if not p.is_active else '')) for p in proposals]
     return templates.TemplateResponse(request=request,name='automation/data_validation.html',context={
         'current_user':user,'view':view,'rows':rows,'total':len(items),'group_total':len(groups),'page_number':number,'pages':pages,
         'filters':filters,'kind':kind,'state':state,'screen':screen,'link':link,'base_url':service.URL,
         'detail':detail,'events':events,'record_findings':record_findings,'session_findings':session_findings,
         'labels':service.STATUS,'kinds':service.KIND,'open_statuses':service.OPEN,
-        'proposals':proposals,
-        'residentials':list(db.scalars(res_query)),'scope_id':rid,'months':MONTHS,'years':range(2000,2101),
+        'proposals':proposals, 'back':back,
+        'proposal_ids':ids(filters['proposal_id']), 'site_ids':ids(filters['residential_id']),
+        'proposal_choices':proposal_choices, 'site_choices':[(r.residential_id,r.name) for r in residentials],
+        'residentials':residentials,'scope_id':rid,'months':MONTHS,'years':range(2000,2101),
         'can_write':user.role in {'admin','supervisor','user'},'can_supervise':user.role in {'admin','supervisor'},
         'csrf_token':request.session.setdefault('data_validation_token',secrets.token_urlsafe(32)),
         'today':view['today'],'default_due':view['today']+timedelta(days=4),
@@ -194,7 +209,7 @@ async def update(action:str,request:Request,db:Session=Depends(get_db),user:User
     try:
         due=date.fromisoformat(str(form.get('due_on',''))) if action=='assign' else None
         service.mutate(db,user,action,filters,targets=form.getlist('targets'),
-            assignee=str(form.get('assignee','')),due_on=due,note=str(form.get('note','')))
+            assignee=str(form.get('assignee','')),due_on=due,note=str(form.get('note','')),verified=form.get('verified')=='yes')
         db.commit()
     except (ValueError,HTTPException) as exc:
         db.rollback()
@@ -204,5 +219,9 @@ async def update(action:str,request:Request,db:Session=Depends(get_db),user:User
                     status_code=exc.status_code if isinstance(exc,HTTPException) else 422)
     except Exception:
         db.rollback();raise
-    result={'assign':'assigned','justify':'justified','revalidate':'revalidated'}[action]
+    if action == 'exam':
+        back = return_link(form.get('back'), PROGRESS)
+        if back:
+            return RedirectResponse(back+'#comparacion',status_code=303,headers=HEADERS)
+    result={'assign':'assigned','justify':'justified','revalidate':'revalidated','exam':'exam'}[action]
     return RedirectResponse(url_for(filters,**navigation,result=result),status_code=303,headers=HEADERS)

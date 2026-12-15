@@ -14,13 +14,15 @@ from app.api.deps import get_db
 from app.core.residential_scope import has_global_residential_access, require_faro_access, require_record_residential_id
 from app.core.roles import ADMIN_ROLE, SUPERVISOR_ROLE, USER_ROLE
 from app.helpers.query_filters import OptionalQueryInt
+from app.helpers.report_selection import PROGRESS, VALIDATION, ids, return_link, selected
+from app.core.platform_permissions import ACCESS_AUTOMATION, user_has_platform_permission
 from app.models.school_outcome import SchoolOutcome
 from app.models.user import User
 from app.services import student_progress as service
 
 router = APIRouter()
 templates = Jinja2Templates(directory="app/templates")
-PATH = "/ui/reports/progreso-estudiantil"
+PATH = PROGRESS
 PR_TZ = timezone(timedelta(hours=-4))
 
 
@@ -34,7 +36,7 @@ def scope(request, user, site):
     if has_global_residential_access(user):
         return site, True
     active = require_record_residential_id(request, user)
-    if site is not None and site != active:
+    if site is not None and ids(site) != (active,):
         raise HTTPException(403, "Residencial fuera del alcance de la sesión.")
     return active, False
 
@@ -51,12 +53,12 @@ templates.env.filters["pr_stamp"] = lambda value: value.replace(tzinfo=timezone.
 
 @router.get("/progreso-estudiantil", response_class=HTMLResponse)
 def report(
-    request: Request, year: OptionalQueryInt = None, proposal_id: OptionalQueryInt = None,
-    residential_id: OptionalQueryInt = None, participant_id: OptionalQueryInt = None,
+    request: Request, year: OptionalQueryInt = None, participant_id: OptionalQueryInt = None,
     focus: OptionalQueryInt = None, subject: str = "average_grade", view: str = "",
     compare: str = "auto", user: User = Depends(require_faro_access), db: Session = Depends(get_db),
 ):
-    site, global_view = scope(request, user, residential_id)
+    proposal_id = selected(request.query_params, "proposal_id")
+    site, global_view = scope(request, user, selected(request.query_params, "residential_id"))
     today = local_today()
     if (subject not in service.SUBJECTS or view not in ("", "summary", "student")
             or compare not in ("auto", "previous", "within")):
@@ -66,9 +68,9 @@ def report(
         year = years[0] if years else service.default_year(today)
     if year not in years and year != service.default_year(today):
         raise HTTPException(422, "Año escolar no disponible.")
-    if proposal_id is not None and proposal_id not in proposals:
+    if any(pid not in proposals for pid in ids(proposal_id)):
         raise HTTPException(422, "Propuesta no disponible.")
-    if site is not None and global_view and site not in sites:
+    if global_view and any(rid not in sites for rid in ids(site)):
         raise HTTPException(422, "Residencial no disponible.")
     if year not in years:
         years.insert(0, year)
@@ -83,6 +85,7 @@ def report(
             db, today, site, year=year - 1, proposal_id=proposal_id
         ), subject, today)
     service.compare_years(students, previous)
+    service.apply_exam_promotions(db, students, site)
     comparable = sum(row["annual"]["change"] is not None for row in students)
     open_year = service.is_open(year, today)
     # If nobody has two marks in the current cycle, show the available comparison.
@@ -117,17 +120,33 @@ def report(
         decision = service.decision_context(db, today, student, user)
         points, ticks = service.plot_data(student)
 
+    back = return_link(request.query_params.get("back"), VALIDATION)
+    origin = return_link(request.query_params.get("origin"), PATH)
+    if origin and "participant_id=" in origin:
+        origin = None
+
     def url(**changes):
         params = dict(year=year, proposal_id=proposal_id, residential_id=site if global_view else None,
                       subject=subject, participant_id=student["id"] if student else None,
-                      focus=focus, compare=compare, view="student" if student else "summary")
+                      focus=focus, compare=compare, view="student" if student else "summary",
+                      back=back, origin=origin)
         params.update(changes)
-        return PATH + "?" + urlencode({key: v for key, v in params.items() if v is not None})
+        return PATH + "?" + urlencode({key: v for key, v in params.items() if v is not None}, doseq=True)
+
+    summary_url = url(view="summary", participant_id=None, back=None, origin=None)
+    list_url = (origin or summary_url) + (f"#estudiante-{student['id']}" if student else "#resumen")
+    review_url = None
+    if (student and student["annual"]["review_grade"] and user.role in (ADMIN_ROLE, SUPERVISOR_ROLE)
+            and user_has_platform_permission(db, user, ACCESS_AUTOMATION)):
+        review_url = VALIDATION + "?" + urlencode(dict(view="records", kind="grade",
+            grade_ref=student["annual"]["grade_ref"], back=url(back=None, origin=None)))
 
     return templates.TemplateResponse(request=request, name="ui/reports/student_progress.html", context={
         "decision": decision, "csrf_token": request.session.setdefault("school_progress_token", secrets.token_urlsafe(32)),
         "current_user": user, "global_view": global_view, "sites": sites, "site": site,
         "groups": groups, "focus": focus, "proposals": proposals, "proposal_id": proposal_id,
+        "proposal_ids": ids(proposal_id), "site_ids": ids(site) if global_view else (),
+        "back": back, "origin": origin, "summary_url": summary_url, "list_url": list_url, "review_url": review_url,
         "subject": subject, "subjects": service.SUBJECTS, "months": service.MONTHS, "url": url,
         "year": year, "years": years, "open_year": open_year, "status": service.STATUS,
         "student": student, "history": history, "points": points, "ticks": ticks,
@@ -144,8 +163,9 @@ def confirm(
     request: Request, participant_id: int = Form(...), year: int = Form(...),
     residential_id: int = Form(...), grade: str = Form(...), revision: int = Form(...),
     outcome: str = Form(...), csrf_token: str = Form(...), verified: bool = Form(False),
-    subject: str = Form("average_grade"), proposal_id: int | None = Form(None),
-    selected_site: int | None = Form(None), user: User = Depends(require_faro_access),
+    subject: str = Form("average_grade"), proposal_id: list[int] = Form([]),
+    selected_site: list[int] = Form([]), compare: str = Form("auto"),
+    back: str = Form(""), origin: str = Form(""), user: User = Depends(require_faro_access),
     db: Session = Depends(get_db),
 ):
     site, global_view = scope(request, user, residential_id)
@@ -154,10 +174,11 @@ def confirm(
         raise HTTPException(403, "Actualiza el reporte antes de confirmar.")
     today = local_today()
     if (not verified or subject not in service.SUBJECTS or not 1900 <= year < today.year
-            or service.is_open(year, today) or selected_site not in (None, site)):
+            or service.is_open(year, today) or (selected_site and (site not in selected_site or not global_view))
+            or compare not in ("auto", "within", "previous")):
         raise HTTPException(422, "Revisa el período y confirma que verificaste el resultado escolar.")
     records = service.deliveries(db, today, site, year=year, participant_id=participant_id,
-                                 proposal_id=proposal_id)
+                                 proposal_id=tuple(proposal_id) or None)
     if not records:
         raise HTTPException(404, "Participante no disponible en este período.")
     student = service.summarize(records, subject, year, today)
@@ -178,9 +199,9 @@ def confirm(
     except IntegrityError as exc:
         db.rollback()
         raise HTTPException(409, "No se guardó el resultado. Actualiza la página para verificarlo.") from exc
-    params = dict(participant_id=participant_id, year=year, subject=subject)
-    if proposal_id is not None:
-        params["proposal_id"] = proposal_id
-    if global_view and selected_site is not None:
-        params["residential_id"] = selected_site
-    return RedirectResponse(PATH + "?" + urlencode(params) + "#resultado", status_code=303)
+    params = dict(participant_id=participant_id, year=year, subject=subject, compare=compare,
+                  residential_id=selected_site, proposal_id=proposal_id)
+    for key, value in (("back", return_link(back, VALIDATION)), ("origin", return_link(origin, PATH))):
+        if value:
+            params[key] = value
+    return RedirectResponse(PATH + "?" + urlencode(params, doseq=True) + "#resultado", status_code=303)

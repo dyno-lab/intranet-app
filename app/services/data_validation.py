@@ -10,6 +10,7 @@ import unicodedata
 from fastapi import HTTPException
 from sqlalchemy import and_, or_, select, func, extract
 from app.core.roles import can_read_globally
+from app.helpers.report_selection import ids
 from app.models.activity_session import ActivitySession
 from app.models.attendance import Attendance
 from app.models.data_validation import DataValidationIssue, DataValidationEvent
@@ -71,27 +72,29 @@ def _validate_scope(db, user, proposal_id, residential_id, year, months):
     rid = scope_id(user)
     if not 2000 <= year <= 2100 or not months or any(m not in range(1, 13) for m in months):
         raise HTTPException(422, 'Selecciona un año válido y al menos un mes entre enero y diciembre.')
-    if proposal_id is not None and db.get(Proposal, proposal_id) is None:
+    if proposal_id is not None and set(ids(proposal_id)) != set(db.scalars(
+            select(Proposal.proposal_id).where(Proposal.proposal_id.in_(ids(proposal_id))))):
         raise HTTPException(404, 'Propuesta no encontrada.')
     if residential_id is not None:
-        if rid is not None and residential_id != rid:
+        if rid is not None and ids(residential_id) != (rid,):
             raise HTTPException(403, 'El residencial no corresponde a tu contexto autorizado.')
-        if db.get(Residential, residential_id) is None:
+        if set(ids(residential_id)) != set(db.scalars(
+                select(Residential.residential_id).where(Residential.residential_id.in_(ids(residential_id))))):
             raise HTTPException(404, 'Residencial no encontrado.')
     return rid
 
 
 def _scope_query(statement, model, proposal_id, rid):
     if proposal_id is not None:
-        statement = statement.where(model.proposal_id == proposal_id)
+        statement = statement.where(model.proposal_id.in_(ids(proposal_id)))
     if rid is not None:
         statement = statement.where(model.residential_id == rid)
     return statement
 
 
 def _in_filter(item, residential_id):
-    return (residential_id is None or residential_id == item['residential_id'] or
-            (item['kind'] == 'duplicate' and residential_id == item.get('other_residential_id')))
+    return (residential_id is None or item['residential_id'] in ids(residential_id) or
+            (item['kind'] == 'duplicate' and item.get('other_residential_id') in ids(residential_id)))
 
 
 def scan(db, user, *, proposal_id, residential_id, year, months, today):
@@ -143,6 +146,8 @@ def scan(db, user, *, proposal_id, residential_id, year, months, today):
             payload['source_url'] = (f'/ui/reports/progreso-estudiantil?participant_id={current.participant_id}'
                                      f'&year={cycle}&compare=previous')
             payload['grade_reports'] = [previous.report_id, current.report_id]
+            payload['grade_ref'] = student_progress.grade_reference(cycle, previous, current)
+            payload['can_exam'] = int(current.grade_level) > int(previous.grade_level) + 1
         # Display-only links and calculated ages are excluded from evidence fingerprints.
         fingerprint_expected = 'Nacimiento no posterior a la referencia' if rule == 'birth_future' else expected
         payload['fingerprint'] = _digest([rule, actual, fingerprint_expected, pid, residential, other,
@@ -243,7 +248,7 @@ def scan(db, user, *, proposal_id, residential_id, year, months, today):
     sessions = sessions.where(ActivitySession.proposal_id.is_not(None),ActivitySession.session_date<=today,
         extract('year',ActivitySession.session_date)==year,extract('month',ActivitySession.session_date).in_(months))
     if residential_id is not None:
-        sessions=sessions.where(ActivitySession.residential_id==residential_id)
+        sessions=sessions.where(ActivitySession.residential_id.in_(ids(residential_id)))
     for session, count in db.execute(sessions):
         if count == 0:
             add('no_participations','Sesión sin participaciones confirmadas',0,'Al menos una participación confirmada',session=session)
@@ -261,11 +266,18 @@ def _saved(db,user,proposal_id,residential_id,year,months):
     if rid is not None:
         query=query.where(or_(DataValidationIssue.kind.not_in(('duplicate','grade')),DataValidationIssue.other_residential_id==rid))
     if residential_id is not None:
-        query=query.where(or_(DataValidationIssue.residential_id==residential_id,
-                              and_(DataValidationIssue.kind=='duplicate',DataValidationIssue.other_residential_id==residential_id)))
+        query=query.where(or_(DataValidationIssue.residential_id.in_(ids(residential_id)),
+                              and_(DataValidationIssue.kind=='duplicate',DataValidationIssue.other_residential_id.in_(ids(residential_id)))))
     query=query.where(or_(DataValidationIssue.session_date.is_(None),and_(
         extract('year',DataValidationIssue.session_date)==year,extract('month',DataValidationIssue.session_date).in_(months))))
     return {r.issue_key:r for r in db.scalars(query)}
+
+
+def _confirmed_exam(stored, payload):
+    if not stored or stored.status != 'justified' or not payload.get('can_exam'):
+        return False
+    evidence = json.loads(stored.evidence_json)
+    return bool(evidence.get('exam_confirmed') and evidence.get('grade_ref') == payload['grade_ref'])
 
 
 def review(db,user,proposal_id=None,residential_id=None,year=None,months=(),today=None):
@@ -281,7 +293,9 @@ def review(db,user,proposal_id=None,residential_id=None,year=None,months=(),toda
         # Keep saved issues/events so explicit revalidation can close them with an audit.
         if item['rule'] in RETIRED_RULES:
             continue
-        changed=stored and live and (stored.fingerprint!=live['fingerprint'] or stored.status=='resolved')
+        item['exam_confirmed'] = _confirmed_exam(stored, item)
+        changed=stored and live and not item['exam_confirmed'] and (
+            stored.fingerprint!=live['fingerprint'] or stored.status=='resolved')
         item.update(status='pending' if changed or stored is None else stored.status,
             revision=stored.revision if stored else 0, assignee=stored.assignee if stored else None,
             due_on=stored.due_on if stored else None,
@@ -310,11 +324,11 @@ def review(db,user,proposal_id=None,residential_id=None,year=None,months=(),toda
         row['assignee_name']=('Supervisión' if row['assignee']=='supervision' else 'Facilitador · '+names(row)) if row['assignee'] else 'Sin asignar'
     residential_rows=[]
     # Shared duplicate pairs are displayed in each affected residential; global counters deduplicate.
-    ids=set(r['residential_id'] for r in opened)|{r['other_residential_id'] for r in opened
+    residence_ids=set(r['residential_id'] for r in opened)|{r['other_residential_id'] for r in opened
         if r['kind']=='duplicate' and r['other_residential_id'] is not None}
     if residential_id is not None:
-        ids.intersection_update({residential_id})
-    for rid in sorted(ids,key=lambda n:(n is None,n or 0)):
+        residence_ids.intersection_update(ids(residential_id))
+    for rid in sorted(residence_ids,key=lambda n:(n is None,n or 0)):
         group=[r for r in opened if rid==r['residential_id'] or
                (r['kind']=='duplicate' and rid is not None and rid==r['other_residential_id'])]
         residential_rows.append(dict(id=rid,name=resmap[rid].name if rid in resmap else 'Sin residencial',open=len(group),
@@ -323,7 +337,7 @@ def review(db,user,proposal_id=None,residential_id=None,year=None,months=(),toda
             duplicate=sum(r['kind']=='duplicate' for r in group),unassigned=sum(not r['assignee'] for r in group),
             overdue=sum(r['overdue'] for r in group)))
     counts=dict(open=len(opened),records=len({p['person_id'] for r in opened for p in r['records']}),
-        attendance=len({r['session_id'] for r in opened if r['session_id'] is not None}),residentials=len(ids))
+        attendance=len({r['session_id'] for r in opened if r['session_id'] is not None}),residentials=len(residence_ids))
     return dict(findings=result,counts=counts,residential_rows=residential_rows,today=today)
 
 
@@ -339,7 +353,10 @@ def _store(db,user,payload,stored):
         kind='detected'
     else:
         kind='reopened' if stored.status in {'resolved','justified'} else 'changed'
-    changed=stored.fingerprint!=payload['fingerprint'] or stored.status=='resolved'
+    exam = _confirmed_exam(stored, payload)
+    if exam:
+        payload = {**payload, 'exam_confirmed': True}
+    changed=not exam and (stored.fingerprint!=payload['fingerprint'] or stored.status=='resolved')
     if changed:
         stored.status='pending';stored.justification=None
     for name in ('proposal_id','residential_id','other_residential_id','kind','fingerprint'):
@@ -354,17 +371,17 @@ def _store(db,user,payload,stored):
     return stored
 
 
-def mutate(db,user,action,filters,*,targets=(),assignee=None,due_on=None,note=''):
+def mutate(db,user,action,filters,*,targets=(),assignee=None,due_on=None,note='',verified=False):
     if user.role not in {'admin','supervisor','user'}:
         raise HTTPException(403,'Acceso de consulta solamente.')
-    if action not in {'assign','justify','revalidate'}:
+    if action not in {'assign','justify','revalidate','exam'}:
         raise HTTPException(404,'Acción no encontrada.')
     today=filters.get('today') or date.today()
     _validate_scope(db,user,filters.get('proposal_id'),filters.get('residential_id'),filters['year'],filters['months'])
     # Serialize validation writes per proposal; normal source forms retain their existing controls.
     lock=select(Proposal.proposal_id).order_by(Proposal.proposal_id).with_hint(Proposal,'WITH (UPDLOCK, HOLDLOCK)',dialect_name='mssql')
     if filters.get('proposal_id') is not None:
-        lock=lock.where(Proposal.proposal_id==filters['proposal_id'])
+        lock=lock.where(Proposal.proposal_id.in_(ids(filters['proposal_id'])))
     db.execute(lock).all()
     current=scan(db,user,**{**filters,'today':today})
     saved=_saved(db,user,filters.get('proposal_id'),filters.get('residential_id'),filters['year'],filters['months'])
@@ -384,8 +401,14 @@ def mutate(db,user,action,filters,*,targets=(),assignee=None,due_on=None,note=''
     note=_text(note)
     if len(note)>1000:
         raise HTTPException(422,'Las indicaciones no pueden superar 1,000 caracteres.')
-    if action=='justify' and (user.role not in {'admin','supervisor'} or len(targets)!=1):
+    if action in {'justify','exam'} and (user.role not in {'admin','supervisor'} or len(targets)!=1):
         raise HTTPException(403,'Solo supervisión puede justificar un hallazgo individual.')
+    if action == 'exam':
+        if not verified:
+            raise HTTPException(422, 'Confirma que verificaste la promoción por examen.')
+        note = 'Promoción por examen' + (' · ' + note if note else '')
+        if len(note) > 1000:
+            raise HTTPException(422, 'Reduce la observación a 975 caracteres.')
     if action=='justify' and not note:
         raise HTTPException(422,'Escribe la justificación y evidencia de la revisión.')
     if action=='assign':
@@ -402,10 +425,14 @@ def mutate(db,user,action,filters,*,targets=(),assignee=None,due_on=None,note=''
         payload=current[key];stored=db.get(DataValidationIssue,key)
         if fingerprint!=payload['fingerprint'] or version!=str(stored.revision if stored else 0):
             raise HTTPException(409,'Otro cambio modificó el hallazgo. Actualiza la página y vuelve a revisarlo.')
-        if stored and stored.status=='justified' and stored.fingerprint==fingerprint:
+        if action == 'exam' and not payload.get('can_exam'):
+            raise HTTPException(422, 'Solo se puede confirmar un avance de más de un grado.')
+        if _confirmed_exam(stored, payload) or (stored and stored.status=='justified' and stored.fingerprint==fingerprint):
             raise HTTPException(409,'El hallazgo ya tiene una excepción vigente.')
         chosen[key]=(payload,stored)
     for payload,stored in chosen.values():
+        if action == 'exam':
+            payload = {**payload, 'exam_confirmed': True}
         issue=_store(db,user,payload,stored)
         if action=='assign':
             cross_residential = payload['kind'] in ('duplicate','grade') and payload['residential_id']!=payload['other_residential_id']
@@ -414,6 +441,9 @@ def mutate(db,user,action,filters,*,targets=(),assignee=None,due_on=None,note=''
             _event(db,issue,user,'assigned',f'{label} · Fecha límite: {due_on.isoformat()}. '+note)
         else:
             issue.status='justified';issue.justification=note
-            _event(db,issue,user,'justified',note)
+            if action == 'exam':
+                _event(db,issue,user,'exam_promotion',payload['actual'] + ' · ' + note)
+            else:
+                _event(db,issue,user,'justified',note)
     db.flush()
     return len(chosen)
