@@ -26,14 +26,26 @@ presupuestaria sigue siendo el prototipo independiente existente.
   La revisión abarca el historial, independientemente del filtro de asistencias.
   En el detalle se pueden abrir Progreso estudiantil y los dos informes de notas.
   La alerta no cambia el grado ni confirma una promoción.
-- En un avance de más de un grado, supervisión o administración con acceso a
-  Automatizaciones puede marcar **Promoción por examen** después de verificar
+- En un avance de más de un grado, el usuario del residencial, supervisión o
+  administración puede marcar **Promoción por examen** después de verificar
   el caso. El hallazgo pasa a **Justificado** y conserva usuario, fecha, grados
   y observación opcional. La ficha y el resumen anual de Progreso estudiantil
   muestran la confirmación. El resultado de cierre de mayo se gestiona aparte.
   Una nueva entrega con los mismos grados, años, propuestas y residenciales
   conserva la justificación. Un cambio que siga siendo inconsistente requiere
   otra revisión. La opción no aplica a descensos.
+- En **Reportes → Progreso estudiantil**, cada usuario puede abrir las dos filas
+  de Notas y corregir el grado en los informes editables de su residencial.
+  Los períodos cerrados y las propuestas finalizadas conservan la consulta.
+  La ficha permite documentar el motivo de un cambio cuando ambos grados
+  pertenecen al residencial activo y la inscripción sigue vigente. Los usuarios
+  que solo tienen acceso a Faro pueden hacer esta revisión en la propia ficha
+  sin obtener acceso al catálogo de Automatizaciones.
+- El usuario del residencial también puede corregir el resultado de cierre
+  desde el 31 de mayo si el expediente, la última entrega y la confirmación
+  más reciente corresponden a su residencial activo. Cada corrección añade
+  una revisión al historial. Una confirmación de otro residencial requiere
+  intervención de supervisión.
 - Los filtros de propuestas y residenciales admiten varias casillas. La vista
   local conserva su único residencial autorizado. **Volver al listado** restaura
   los filtros y **Volver al hallazgo** regresa al detalle de origen cuando se
@@ -90,8 +102,9 @@ registra responsable funcional (facilitador del residencial o supervisión), fec
 indicaciones y autor; no marca el caso resuelto. Las coincidencias entre residenciales se
 asignan a supervisión y no se muestran al facilitador que carece de acceso a ambos.
 
-Las excepciones requieren justificación de administración/supervisión. Si cambia la
-evidencia, el caso vuelve a pendiente. Se conservan sus eventos, también si el registro
+Las excepciones de otros tipos de hallazgo siguen reservadas a administración
+y supervisión. Si cambia la evidencia, el caso vuelve a pendiente. Se conservan
+sus eventos, también si el registro
 original se elimina posteriormente. La eliminación de una propuesta con este historial
 se bloquea: se debe desactivar o finalizar para conservarlo. Los formularios verifican
 CSRF, permisos, alcance y versión del hallazgo, evitando sobrescribir una revisión

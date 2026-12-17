@@ -113,7 +113,8 @@ def deliveries(db, today, residential_id, *, year=None, proposal_id=None, partic
     if participant_id is not None:
         criteria.append(Item.participant_id == participant_id)
     return db.execute(
-        select(Item.participant_id, Item.grade_level, *[getattr(Item, field) for field in SUBJECTS],
+        select(Item.participant_id, Item.grade_level, Item.report_item_id, Report.report_id,
+               *[getattr(Item, field) for field in SUBJECTS],
                Report.report_year, Report.report_month, Report.residential_id, Report.proposal_id,
                Participant.nombre, Participant.apellido_paterno, Participant.apellido_materno,
                Participant.expediente_num, Participant.residential_id.label("current_site"),
@@ -191,7 +192,7 @@ def grade_reference(year, previous, current):
     return sha256(json.dumps(values).encode()).hexdigest()
 
 
-def apply_exam_promotions(db, students, site):
+def apply_grade_reviews(db, students, site):
     reviews = {r["annual"]["grade_ref"]: r["annual"] for r in students if r["annual"]["review_grade"]}
     if not reviews:
         return
@@ -202,8 +203,9 @@ def apply_exam_promotions(db, students, site):
                             DataValidationIssue.other_residential_id.in_(ids(site)))
     for evidence in db.scalars(query):
         data = json.loads(evidence)
-        if data.get("exam_confirmed") and data.get("grade_ref") in reviews:
-            reviews[data["grade_ref"]].update(review_grade=False, exam_confirmed=True)
+        if data.get("grade_ref") in reviews:
+            reviews[data["grade_ref"]].update(review_grade=False, justified=True,
+                                              exam_confirmed=bool(data.get("exam_confirmed")))
 
 
 def grade_transitions(db, today, residential_id, linked_ids):
@@ -239,7 +241,7 @@ def compare_years(students, previous):
         review = grade_needs_review(old_grade, new_grade)
         ref = grade_reference(row["year"], before["grade_source"], row["grade_source"]) if review else None
         row["annual"] = dict(previous=initial, current=latest, review_grade=review,
-                             grade_ref=ref, exam_confirmed=False,
+                             grade_ref=ref, exam_confirmed=False, justified=False,
                              label=metric["label"] if metric else "Sin nota",
                              grade=old_grade,
                              **comparison([initial, latest]))
@@ -321,5 +323,8 @@ def decision_context(db, today, student, user):
         choices["pending"] = "Por confirmar"
         choices.pop(student["status"], None)
     visible = [event for event in events if event.residential_id == student["site"]]
+    local = (user.role == "user" and getattr(user, "_active_residential_id", None) == student["site"]
+             and student["grade_source"].current_site == student["site"]
+             and (not events or events[0].residential_id == student["site"]))
     return {"events": visible, "revision": revision, "choices": choices,
-            "can_confirm": not events or user.role in ("admin", "supervisor")}
+            "can_confirm": local or user.role in ("admin", "supervisor")}

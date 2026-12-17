@@ -18,6 +18,7 @@ from app.helpers.report_selection import PROGRESS, VALIDATION, ids, return_link,
 from app.core.platform_permissions import ACCESS_AUTOMATION, user_has_platform_permission
 from app.models.school_outcome import SchoolOutcome
 from app.models.user import User
+from app.services import data_validation as validation
 from app.services import student_progress as service
 
 router = APIRouter()
@@ -41,6 +42,11 @@ def scope(request, user, site):
     return active, False
 
 
+def grade_scope(proposal_id, site, today):
+    # Grade checks span school years. The month only limits attendance checks.
+    return dict(proposal_id=proposal_id, residential_id=site, year=today.year, months=(today.month,), today=today)
+
+
 def display_number(value, signed=False):
     if value is None:
         return "—"
@@ -54,7 +60,7 @@ templates.env.filters["pr_stamp"] = lambda value: value.replace(tzinfo=timezone.
 @router.get("/progreso-estudiantil", response_class=HTMLResponse)
 def report(
     request: Request, year: OptionalQueryInt = None, participant_id: OptionalQueryInt = None,
-    focus: OptionalQueryInt = None, subject: str = "average_grade", view: str = "",
+    focus: OptionalQueryInt = None, subject: str = "average_grade", view: str = "", review_grade: bool = False,
     compare: str = "auto", user: User = Depends(require_faro_access), db: Session = Depends(get_db),
 ):
     proposal_id = selected(request.query_params, "proposal_id")
@@ -85,7 +91,7 @@ def report(
             db, today, site, year=year - 1, proposal_id=proposal_id
         ), subject, today)
     service.compare_years(students, previous)
-    service.apply_exam_promotions(db, students, site)
+    service.apply_grade_reviews(db, students, site)
     comparable = sum(row["annual"]["change"] is not None for row in students)
     open_year = service.is_open(year, today)
     # If nobody has two marks in the current cycle, show the available comparison.
@@ -135,11 +141,20 @@ def report(
 
     summary_url = url(view="summary", participant_id=None, back=None, origin=None)
     list_url = (origin or summary_url) + (f"#estudiante-{student['id']}" if student else "#resumen")
-    review_url = None
-    if (student and student["annual"]["review_grade"] and user.role in (ADMIN_ROLE, SUPERVISOR_ROLE)
-            and user_has_platform_permission(db, user, ACCESS_AUTOMATION)):
-        review_url = VALIDATION + "?" + urlencode(dict(view="records", kind="grade",
-            grade_ref=student["annual"]["grade_ref"], back=url(back=None, origin=None)))
+    review_url = grade_review = None
+    if student and student["annual"]["review_grade"]:
+        ref = student["annual"]["grade_ref"]
+        if user_has_platform_permission(db, user, ACCESS_AUTOMATION):
+            review_url = VALIDATION + "?" + urlencode(dict(view="records", kind="grade",
+                grade_ref=ref, back=url(back=None, origin=None)))
+        elif user.role == USER_ROLE and student["grade_source"].current_site == site:
+            # A Faro-only account can review this transition without opening the automation catalog.
+            review_url = url(review_grade=1) + "#comparacion"
+            if review_grade:
+                filters = grade_scope(student["grade_source"].proposal_id, site, today)
+                findings = validation.review(db, user, **filters)["findings"]
+                grade_review = next((r for r in findings if r.get("grade_ref") == ref and
+                                     r["source_present"] and validation.can_justify(user, r)), None)
 
     return templates.TemplateResponse(request=request, name="ui/reports/student_progress.html", context={
         "decision": decision, "csrf_token": request.session.setdefault("school_progress_token", secrets.token_urlsafe(32)),
@@ -147,6 +162,7 @@ def report(
         "groups": groups, "focus": focus, "proposals": proposals, "proposal_id": proposal_id,
         "proposal_ids": ids(proposal_id), "site_ids": ids(site) if global_view else (),
         "back": back, "origin": origin, "summary_url": summary_url, "list_url": list_url, "review_url": review_url,
+        "review_requested": review_grade and user.role == USER_ROLE, "grade_review": grade_review,
         "subject": subject, "subjects": service.SUBJECTS, "months": service.MONTHS, "url": url,
         "year": year, "years": years, "open_year": open_year, "status": service.STATUS,
         "student": student, "history": history, "points": points, "ticks": ticks,
@@ -156,6 +172,29 @@ def report(
         "students": students, "distribution": service.distribution(students, open_year, annual),
         "breakdowns": {rid: service.distribution(rows, open_year, annual) for rid, rows in groups.items()},
     }, headers={"Cache-Control": "private, no-store", "Referrer-Policy": "same-origin"})
+
+
+@router.post("/progreso-estudiantil/revision")
+def review_transition(
+    request: Request, token: str = Form(...), grade_ref: str = Form(...), proposal_id: int = Form(...),
+    csrf_token: str = Form(...), action: str = Form(...), verified: str = Form(""),
+    note: str = Form(""), back: str = Form(""), user: User = Depends(require_faro_access),
+    db: Session = Depends(get_db),
+):
+    if user.role != USER_ROLE or action not in ("exam", "justify"):
+        raise HTTPException(403, "Acción no permitida.")
+    site, _ = scope(request, user, None)
+    expected = request.session.get("school_progress_token")
+    if not expected or not hmac.compare_digest(expected.encode(), csrf_token.encode()):
+        raise HTTPException(403, "Actualiza la ficha antes de confirmar.")
+    try:
+        validation.mutate(db, user, action, grade_scope(proposal_id, site, local_today()),
+                          targets=[token], note=note, verified=verified == "yes", grade_ref=grade_ref)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+    return RedirectResponse((return_link(back, PATH) or PATH) + "#comparacion", status_code=303)
 
 
 @router.post("/progreso-estudiantil/resultado")

@@ -319,9 +319,9 @@ def school_grade_report_detail(
     existing_participant_ids = {row[0].participant_id for row in report_items}
 
     return templates.TemplateResponse(
-        "ui/school_grades/detail.html",
-        {
-            "request": request,
+        request=request,
+        name="ui/school_grades/detail.html",
+        context={
             "current_user": current_user,
             "report": report,
             "proposal": proposal,

@@ -111,7 +111,7 @@
         {% for row in report_items %}
         {% set item = row[0] %}
         {% set p = row[1] %}
-        <tr>
+        <tr id="nota-{{ item.report_item_id }}" style="scroll-margin-top: 7rem">
           <form method="post" action="/ui/school-grades/{{ report.report_id }}/items/{{ item.report_item_id }}/edit">
             <td>
               <strong>{{ p.expediente_num }}</strong>
@@ -130,15 +130,15 @@
             <td class="text-center">
               <input type="checkbox" name="is_content_room" {% if item.is_content_room %}checked{% endif %} {% if is_read_only %}disabled{% endif %}>
             </td>
-            <td><input class="form-control form-control-sm text-center" name="spanish_grade" value="{{ item.spanish_grade or '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
-            <td><input class="form-control form-control-sm text-center" name="english_grade" value="{{ item.english_grade or '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
-            <td><input class="form-control form-control-sm text-center" name="math_grade" value="{{ item.math_grade or '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
-            <td><input class="form-control form-control-sm text-center" name="science_grade" value="{{ item.science_grade or '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
-            <td><input class="form-control form-control-sm text-center" name="social_studies_grade" value="{{ item.social_studies_grade or '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
-            <td><input class="form-control form-control-sm text-center" name="elective_1_grade" value="{{ item.elective_1_grade or '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
-            <td><input class="form-control form-control-sm text-center" name="elective_2_grade" value="{{ item.elective_2_grade or '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
-            <td><input class="form-control form-control-sm text-center" name="elective_3_grade" value="{{ item.elective_3_grade or '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
-            <td><input class="form-control form-control-sm text-center" name="elective_4_grade" value="{{ item.elective_4_grade or '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
+            <td><input class="form-control form-control-sm text-center" name="spanish_grade" value="{{ item.spanish_grade if item.spanish_grade is not none else '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
+            <td><input class="form-control form-control-sm text-center" name="english_grade" value="{{ item.english_grade if item.english_grade is not none else '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
+            <td><input class="form-control form-control-sm text-center" name="math_grade" value="{{ item.math_grade if item.math_grade is not none else '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
+            <td><input class="form-control form-control-sm text-center" name="science_grade" value="{{ item.science_grade if item.science_grade is not none else '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
+            <td><input class="form-control form-control-sm text-center" name="social_studies_grade" value="{{ item.social_studies_grade if item.social_studies_grade is not none else '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
+            <td><input class="form-control form-control-sm text-center" name="elective_1_grade" value="{{ item.elective_1_grade if item.elective_1_grade is not none else '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
+            <td><input class="form-control form-control-sm text-center" name="elective_2_grade" value="{{ item.elective_2_grade if item.elective_2_grade is not none else '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
+            <td><input class="form-control form-control-sm text-center" name="elective_3_grade" value="{{ item.elective_3_grade if item.elective_3_grade is not none else '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
+            <td><input class="form-control form-control-sm text-center" name="elective_4_grade" value="{{ item.elective_4_grade if item.elective_4_grade is not none else '' }}" placeholder="0-100" {% if is_read_only %}disabled{% endif %}></td>
             <td>
               {% if item.average_grade is not none %}
               <span class="badge bg-primary">{{ item.average_grade }}</span>

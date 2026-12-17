@@ -54,7 +54,7 @@ class DataValidationRoutes(unittest.TestCase):
         form = dict(**params, targets=row['token'], csrf_token=page.context['csrf_token'])
         self.assertEqual(self.client.post(self.url+'/exam', data=form).status_code, 422)
         form.update(verified='yes', note='Confirmado por la escuela')
-        self.user.role = 'user'
+        self.user.role = 'viewer'
         self.db.commit()
         self.assertEqual(self.client.post(self.url+'/exam', data=form).status_code, 403)
         self.user.role = 'supervisor'
@@ -121,6 +121,133 @@ class DataValidationRoutes(unittest.TestCase):
             self.db.commit()
             self.assertIn('Revisar grado', self.client.get(progress.PATH,params=params).text)
             self.assertEqual(self.source.issue('grade_inconsistency')['status'],'pending')
+
+    def local_progress(self):
+        from app.api.routes import student_progress as progress
+        from app.models.school_outcome import SchoolOutcome
+        SchoolOutcome.__table__.create(self.f.engine, checkfirst=True)
+        self.client.app.include_router(progress.router, prefix='/ui/reports')
+        self.user.role = 'user'
+        self.db.commit()
+        return self.client.get(progress.PATH, params=dict(participant_id=self.f.participant.participant_id,
+                               year=2026, compare='previous'))
+
+    def test_residential_user_can_review_and_confirm_local_grade(self):
+        before, latest = self.source.grade_pair()
+        page = self.local_progress()
+        self.assertEqual(page.status_code, 200)
+        self.assertIn('Verificar promoción por examen', page.text)
+        for item in (before, latest):
+            self.assertIn(f'/ui/school-grades/{item.report_id}#nota-{item.report_item_id}', page.text)
+        detail = self.client.get(page.context['review_url'])
+        self.assertIn('Confirmar promoción por examen', detail.text)
+        self.assertIn('Justificar excepción', detail.text)
+        self.assertNotIn('Asignar seguimiento', detail.text)
+        form = dict(targets=detail.context['detail']['token'], csrf_token=detail.context['csrf_token'],
+                    verified='yes', back=detail.context['back'], **self.params)
+        response = self.client.post(self.url+'/exam', data=form)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('Promoción por examen confirmada',response.text)
+        event = self.db.scalar(select(DataValidationEvent).where(DataValidationEvent.kind=='exam_promotion'))
+        self.assertEqual(event.actor_user_id,self.user.user_id)
+        self.assertEqual(self.client.post(self.url+'/exam', data=form).status_code,409)
+
+    def test_open_source_from_progress_edit_grade_and_preserve_marks(self):
+        from fastapi import Depends
+        from app.api.routes import school_grades
+        from app.core.residential_scope import require_faro_access
+        from app.models.school_grade_report import SchoolGradeReport
+        self.client.app.include_router(school_grades.router, prefix='/ui/school-grades',
+                                       dependencies=[Depends(require_faro_access)])
+        before, latest = self.source.grade_pair()
+        latest.math_grade = 0
+        latest.spanish_grade = 90
+        latest.average_grade = 45
+        self.db.commit()
+        progress = self.local_progress()
+        self.assertIn('Verificar promoción por examen', progress.text)
+        source = f'/ui/school-grades/{latest.report_id}'
+        row = self.client.get(source)
+        self.assertEqual(row.status_code,200)
+        self.assertIn(f'id="nota-{latest.report_item_id}"',row.text)
+        fields = dict(re.findall(r'name="([a-z0-9_]+_grade)" value="([^"]*)"',row.text))
+        self.assertEqual(float(fields['math_grade']),0)
+        result = self.client.post(f'{source}/items/{latest.report_item_id}/edit',
+                                  data={**fields,'grade_level':'8'},follow_redirects=False)
+        self.assertEqual(result.status_code,303)
+        self.db.refresh(latest)
+        self.assertEqual((latest.grade_level, latest.math_grade, latest.spanish_grade, latest.average_grade),
+                         ('8',0,90,45))
+        self.assertNotIn('Revisar grado', self.client.get(progress.url).text)
+        old = self.db.get(SchoolGradeReport,before.report_id)
+        from app.models.proposal import Proposal
+        self.db.get(Proposal, old.proposal_id).status = 'finalized'
+        self.db.commit()
+        old_url=f'/ui/school-grades/{before.report_id}/items/{before.report_item_id}/edit'
+        self.assertIn('Error',self.client.post(old_url,data={'grade_level':'6'},follow_redirects=False).headers['location'])
+        self.db.refresh(before)
+        self.assertEqual(before.grade_level,'7')
+        old.residential_id=self.f.b.residential_id
+        self.db.commit()
+        self.assertEqual(self.client.post(old_url,data={'grade_level':'6'},follow_redirects=False).status_code,403)
+
+    def test_local_descent_allows_documented_exception_but_not_exam(self):
+        self.source.grade_pair(new_grade='5')
+        page = self.local_progress()
+        self.assertIn('Abrir hallazgo', page.text)
+        detail = self.client.get(page.context['review_url'])
+        self.assertNotIn('Confirmar promoción por examen',detail.text)
+        form = dict(targets=detail.context['detail']['token'], csrf_token=detail.context['csrf_token'],
+                    verified='yes', **self.params)
+        self.assertEqual(self.client.post(self.url+'/exam',data=form).status_code,422)
+        self.assertEqual(self.client.post(self.url+'/justify',data=form).status_code,422)
+        self.assertEqual(self.client.post(self.url+'/justify',data={**form,'note':'Escuela confirmó el grado.'},
+                                         follow_redirects=False).status_code,303)
+        self.assertEqual(self.source.issue('grade_inconsistency')['status'],'justified')
+        reviewed = self.client.get(detail.context['back'])
+        self.assertIn('Cambio de grado justificado',reviewed.text)
+        self.assertNotIn('Promoción por examen confirmada',reviewed.text)
+
+    def test_faro_user_reviews_local_grade_without_broad_automation_access(self):
+        from app.api.routes import student_progress as progress
+        self.source.grade_pair()
+        perm = self.db.scalar(select(PlatformPermission).where(PlatformPermission.key==ACCESS_AUTOMATION))
+        perm.is_active=False
+        self.db.commit()
+        page = self.local_progress()
+        self.assertEqual(self.client.get(self.url).status_code,403)
+        self.assertIn('Verificar promoción por examen',page.text)
+        detail = self.client.get(page.context['review_url'])
+        self.assertEqual(detail.status_code,200)
+        self.assertIn('Confirmar promoción por examen',detail.text)
+        self.assertNotIn('Asignar seguimiento',detail.text)
+        row = detail.context['grade_review']
+        action = progress.PATH+'/revision'
+        form = dict(token=row['token'],grade_ref=row['grade_ref'],proposal_id=row['proposal_id'],
+                    csrf_token=detail.context['csrf_token'], verified='yes',action='exam',
+                    back=detail.context['url']())
+        self.assertEqual(self.client.post(action,data={**form,'csrf_token':'bad'}).status_code,403)
+        self.assertEqual(self.client.post(action,data={**form,'action':'revalidate'}).status_code,403)
+        self.assertEqual(self.client.post(action,data={**form,'grade_ref':'wrong'}).status_code,409)
+        self.assertEqual(self.client.post(action,data={**form,'verified':''}).status_code,422)
+        self.assertEqual(self.db.scalars(select(DataValidationEvent)).all(),[])
+        result = self.client.post(action,data=form)
+        self.assertIn('Promoción por examen confirmada',result.text)
+        self.assertEqual(self.client.get(self.url).status_code,403)
+        self.assertEqual(self.source.issue('grade_inconsistency')['status'],'justified')
+        self.assertEqual(self.client.post(action,data=form).status_code,409)
+
+    def test_residential_user_cannot_sign_cross_site_grade_change(self):
+        self.source.grade_pair(previous_site=self.f.b)
+        issue = self.source.issue('grade_inconsistency')
+        page = self.local_progress()
+        self.assertNotIn('Verificar promoción por examen', page.text)
+        dq = self.client.get(self.url,params=self.params)
+        self.assertEqual(self.client.get(self.url,params={**self.params,'finding':issue['key']}).status_code,404)
+        form = dict(targets=issue['token'],csrf_token=dq.context['csrf_token'],verified='yes',note='Test',**self.params)
+        for action in ('exam','justify'):
+            self.assertIn(self.client.post(self.url+'/'+action,data=form).status_code,(403,409))
+        self.assertEqual(self.db.scalars(select(DataValidationEvent)).all(),[])
 
     def test_check_filters_preserve_scope_in_grade_detail(self):
         before, _ = self.source.grade_pair()

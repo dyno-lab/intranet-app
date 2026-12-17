@@ -22,6 +22,8 @@ os.environ.setdefault("SESSION_SECRET", "test-session-secret-at-least-32-charact
 from app.api.routes import student_progress as routes
 from app.core.residential_scope import require_faro_access
 from app.models.user_residential import UserResidential
+from app.models.platform_permission import PlatformPermission
+from app.models.user_platform_permission import UserPlatformPermission
 from app.services import student_progress as progress
 
 
@@ -49,7 +51,8 @@ class StudentProgressTests(unittest.TestCase):
         self.addCleanup(self.engine.dispose)
         metadata = MetaData()
         models = (progress.Proposal, progress.Residential, progress.Report, progress.Item,
-                  progress.Participant, progress.Snapshot, progress.Person, UserResidential, progress.DataValidationIssue)
+                  progress.Participant, progress.Snapshot, progress.Person, UserResidential, progress.DataValidationIssue,
+                  PlatformPermission, UserPlatformPermission)
         tables = {model.__tablename__: Table(model.__tablename__, metadata, *[
             Column(column.name, column.type, primary_key=column.primary_key)
             for column in model.__table__.columns]) for model in models}
@@ -250,20 +253,35 @@ class StudentProgressTests(unittest.TestCase):
         response = self.client.get(result.headers["location"])
         self.assertEqual(response.context["student"]["status"], "promoted")
         self.assertIn("pruebas", response.text)
-        self.assertNotIn('id="outcome"', response.text)
-        self.assertEqual(self.post(token, outcome="retained", revision=1).status_code, 403)
-        self.user.role = "supervisor"
-        self.user.username = "supervision"
+        self.assertIn('Guardar corrección', response.text)
         self.assertEqual(self.post(token, outcome="retained").status_code, 409)
         self.assertEqual(self.post(token, outcome="retained", revision=1).status_code, 303)
+        self.assertEqual(self.page(participant_id=1).context["student"]["status"], "retained")
+        self.user.role = "supervisor"
+        self.user.username = "supervision"
+        self.assertEqual(self.post(token, outcome="promoted", revision=1).status_code, 409)
+        self.assertEqual(self.post(token, outcome="promoted", revision=2).status_code, 303)
         response = self.page(participant_id=1)
         self.assertIn("Historial de confirmaciones", response.text)
         self.assertIn("supervision", response.text)
         self.assertIn("pruebas", response.text)
-        self.assertEqual(response.context["distribution"][1][-1], 1)
+        self.assertEqual(response.context["distribution"][0][-1], 1)
         self.assertEqual(response.context["student"]["metric"]["marks"], [70, 82, 77])
-        self.assertEqual(self.post(token, outcome="pending", revision=2).status_code, 303)
+        self.user.role = "user"
+        self.assertEqual(self.post(token, outcome="pending", revision=3).status_code, 303)
         self.assertEqual(self.page(participant_id=1).context["student"]["status"], "pending")
+
+    def test_local_correction_cannot_override_outcome_from_another_residence(self):
+        from datetime import datetime
+        with Session(self.engine) as db:
+            db.add(progress.SchoolOutcome(participant_id=1, school_year=2025, residential_id=2,
+                   grade_level="5", revision=1, outcome="promoted", user_id=90,
+                   username="otra cuenta", confirmed_at=datetime(2026,6,1)))
+            db.commit()
+        page = self.page(participant_id=1)
+        self.assertNotIn("otra cuenta", page.text)
+        self.assertNotIn("Guardar corrección", page.text)
+        self.assertEqual(self.post(page.context["csrf_token"], outcome="retained", revision=1).status_code, 403)
 
     def test_cannot_confirm_before_may_or_outside_scope(self):
         token = self.page().context["csrf_token"]

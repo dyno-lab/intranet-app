@@ -225,8 +225,8 @@ def scan(db, user, *, proposal_id, residential_id, year, months, today):
                 f'{cycle}–{cycle+1} · {new}.º ({current.report_month:02}/{current.report_year})',
                 'Mismo grado o avance de un grado entre años escolares consecutivos.',
                 records=[info], transition=(cycle, previous, current),
-                action='Verifica ambos informes de notas con el facilitador. Corrige el informe de origen y revalida '
-                       'o solicita a supervisión que documente la excepción si el cambio es correcto.')
+                action='Verifica ambos informes de notas. Si hay un error, corrige el grado en el informe de origen '
+                       'y revalida. Si el cambio es correcto, documenta el motivo de la excepción.')
 
     groups = defaultdict(list)
     for _, record, info in representatives.values():
@@ -273,11 +273,24 @@ def _saved(db,user,proposal_id,residential_id,year,months):
     return {r.issue_key:r for r in db.scalars(query)}
 
 
-def _confirmed_exam(stored, payload):
-    if not stored or stored.status != 'justified' or not payload.get('can_exam'):
-        return False
+def can_justify(user, item):
+    """Local facilitators can document a grade transition only for their active residence."""
+    if user.role in {'admin', 'supervisor'}:
+        return True
+    rid = getattr(user, '_active_residential_id', None)
+    return bool(user.role == 'user' and rid is not None and item['rule'] == 'grade_inconsistency'
+                and item['residential_id'] == item.get('other_residential_id') == rid
+                and not item['records'][0]['historical'])
+
+
+def _grade_justification(stored, payload):
+    """A new monthly delivery alone does not invalidate the verified transition."""
+    if not stored or stored.status != 'justified' or not payload.get('grade_ref'):
+        return None
     evidence = json.loads(stored.evidence_json)
-    return bool(evidence.get('exam_confirmed') and evidence.get('grade_ref') == payload['grade_ref'])
+    if evidence.get('grade_ref') == payload['grade_ref']:
+        return 'exam' if evidence.get('exam_confirmed') else 'justified'
+    return None
 
 
 def review(db,user,proposal_id=None,residential_id=None,year=None,months=(),today=None):
@@ -293,8 +306,9 @@ def review(db,user,proposal_id=None,residential_id=None,year=None,months=(),toda
         # Keep saved issues/events so explicit revalidation can close them with an audit.
         if item['rule'] in RETIRED_RULES:
             continue
-        item['exam_confirmed'] = _confirmed_exam(stored, item)
-        changed=stored and live and not item['exam_confirmed'] and (
+        grade_review = _grade_justification(stored, item)
+        item['exam_confirmed'] = grade_review == 'exam'
+        changed=stored and live and not grade_review and (
             stored.fingerprint!=live['fingerprint'] or stored.status=='resolved')
         item.update(status='pending' if changed or stored is None else stored.status,
             revision=stored.revision if stored else 0, assignee=stored.assignee if stored else None,
@@ -353,10 +367,10 @@ def _store(db,user,payload,stored):
         kind='detected'
     else:
         kind='reopened' if stored.status in {'resolved','justified'} else 'changed'
-    exam = _confirmed_exam(stored, payload)
-    if exam:
+    grade_review = _grade_justification(stored, payload)
+    if grade_review == 'exam':
         payload = {**payload, 'exam_confirmed': True}
-    changed=not exam and (stored.fingerprint!=payload['fingerprint'] or stored.status=='resolved')
+    changed=not grade_review and (stored.fingerprint!=payload['fingerprint'] or stored.status=='resolved')
     if changed:
         stored.status='pending';stored.justification=None
     for name in ('proposal_id','residential_id','other_residential_id','kind','fingerprint'):
@@ -371,7 +385,7 @@ def _store(db,user,payload,stored):
     return stored
 
 
-def mutate(db,user,action,filters,*,targets=(),assignee=None,due_on=None,note='',verified=False):
+def mutate(db,user,action,filters,*,targets=(),assignee=None,due_on=None,note='',verified=False,grade_ref=None):
     if user.role not in {'admin','supervisor','user'}:
         raise HTTPException(403,'Acceso de consulta solamente.')
     if action not in {'assign','justify','revalidate','exam'}:
@@ -401,8 +415,8 @@ def mutate(db,user,action,filters,*,targets=(),assignee=None,due_on=None,note=''
     note=_text(note)
     if len(note)>1000:
         raise HTTPException(422,'Las indicaciones no pueden superar 1,000 caracteres.')
-    if action in {'justify','exam'} and (user.role not in {'admin','supervisor'} or len(targets)!=1):
-        raise HTTPException(403,'Solo supervisión puede justificar un hallazgo individual.')
+    if action in {'justify','exam'} and len(targets)!=1:
+        raise HTTPException(403,'Selecciona un solo hallazgo para documentar la excepción.')
     if action == 'exam':
         if not verified:
             raise HTTPException(422, 'Confirma que verificaste la promoción por examen.')
@@ -425,9 +439,13 @@ def mutate(db,user,action,filters,*,targets=(),assignee=None,due_on=None,note=''
         payload=current[key];stored=db.get(DataValidationIssue,key)
         if fingerprint!=payload['fingerprint'] or version!=str(stored.revision if stored else 0):
             raise HTTPException(409,'Otro cambio modificó el hallazgo. Actualiza la página y vuelve a revisarlo.')
+        if grade_ref is not None and payload.get('grade_ref') != grade_ref:
+            raise HTTPException(409, 'El cambio de grado ya no coincide con la ficha. Vuelve a revisarlo.')
+        if action in {'justify', 'exam'} and not can_justify(user, payload):
+            raise HTTPException(403, 'No tienes permiso para justificar este hallazgo.')
         if action == 'exam' and not payload.get('can_exam'):
             raise HTTPException(422, 'Solo se puede confirmar un avance de más de un grado.')
-        if _confirmed_exam(stored, payload) or (stored and stored.status=='justified' and stored.fingerprint==fingerprint):
+        if _grade_justification(stored, payload) or (stored and stored.status=='justified' and stored.fingerprint==fingerprint):
             raise HTTPException(409,'El hallazgo ya tiene una excepción vigente.')
         chosen[key]=(payload,stored)
     for payload,stored in chosen.values():

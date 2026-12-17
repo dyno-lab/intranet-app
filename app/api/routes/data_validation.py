@@ -187,6 +187,8 @@ def page(request,db,user,filters,*,navigation=None,error=None,status_code=200):
         'proposal_choices':proposal_choices, 'site_choices':[(r.residential_id,r.name) for r in residentials],
         'residentials':residentials,'scope_id':rid,'months':MONTHS,'years':range(2000,2101),
         'can_write':user.role in {'admin','supervisor','user'},'can_supervise':user.role in {'admin','supervisor'},
+        'can_justify':bool(detail and detail['source_present'] and detail['status'] in service.OPEN
+                           and service.can_justify(user, detail)),
         'csrf_token':request.session.setdefault('data_validation_token',secrets.token_urlsafe(32)),
         'today':view['today'],'default_due':view['today']+timedelta(days=4),
         'error':error,'message':RESULTS.get(query.get('result')),

@@ -12,6 +12,19 @@
 .sp-report .institutional-report-filter { min-width: 0; }
 .sp-report, .sp-report *, .sp-report *::before, .sp-report *::after { box-sizing: border-box; }
 .sp-report .sp-switch button { width: auto; }
+.sp-cross .sp-confirm .form-control {
+  width: 100%;
+  padding: .6rem .75rem;
+  border: 1px solid #cfdce7;
+  border-radius: 10px;
+  color: var(--institutional-ink);
+  font: inherit;
+}
+.sp-cross .sp-confirm .form-control:focus {
+  outline: 3px solid #2a9d8f29;
+  border-color: #2a9d8f;
+}
+.sp-cross .sp-confirm input[type="checkbox"] { accent-color: var(--faro-teal-dark); }
 .sp-confirm { display: flex; gap: 1rem; align-items: end; flex-wrap: wrap; margin: 1rem 0 .6rem; }
 .sp-confirm label { font-size: .93rem; }
 .sp-confirm > label { align-self: center; }

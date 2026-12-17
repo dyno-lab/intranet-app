@@ -7,7 +7,7 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.css" rel="stylesheet">
   <link href="/static/css/ui-modern.css" rel="stylesheet">
-  <link href="/static/css/student-progress.css?v=2" rel="stylesheet">
+  <link href="/static/css/student-progress.css?v=3" rel="stylesheet">
   <link href="/static/css/faro-report-checks.css?v=2" rel="stylesheet">
   <script src="/static/js/faro-report-checks.js?v=2" defer></script>
 </head>
@@ -21,6 +21,14 @@
     {% if back %}<a class="institutional-report-button institutional-report-button--primary" href="{{ back }}">← Volver al hallazgo</a>{% endif %}
     <a class="institutional-report-button institutional-report-button--secondary" href="{{ list_url }}">← Volver al listado</a>
   </nav>
+{% endmacro %}
+{% macro grade_fields(item, action) %}
+  <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
+  <input type="hidden" name="action" value="{{ action }}">
+  <input type="hidden" name="grade_ref" value="{{ item.grade_ref }}">
+  <input type="hidden" name="token" value="{{ item.token }}">
+  <input type="hidden" name="proposal_id" value="{{ item.proposal_id }}">
+  <input type="hidden" name="back" value="{{ url() }}">
 {% endmacro %}
 {% macro result(row) -%}
   <span class="sp-status sp-{{ row.status }}">{{ status[row.status] }}</span>
@@ -160,6 +168,9 @@
         <div class="sp-cross-row">
           <div><strong>{{ term.year }}–{{ term.year + 1 }} · {{ grade(term) }} grado</strong>
             <small>{{ term.metric.label }}</small>
+            {% if term.grade_source %}
+            <a class="sp-link" href="/ui/school-grades/{{ term.grade_source.report_id }}#nota-{{ term.grade_source.report_item_id }}" target="_blank" rel="noopener">Abrir en Notas ↗</a>
+            {% endif %}
           </div>
           <div class="sp-track" aria-hidden="true">{% if term.metric.last is not none %}<div style="width:{{ term.metric.last }}%"></div>{% endif %}</div>
           <b>{{ term.metric.last|grade_number }}</b>
@@ -168,13 +179,43 @@
         <small>Se compara la última nota disponible de cada año escolar. El cambio de grado se confirma por separado.</small>
         {% if student.annual.exam_confirmed %}
         <strong class="sp-exam">✓ Promoción por examen confirmada</strong>
+        {% elif student.annual.justified %}
+        <strong class="sp-exam">✓ Cambio de grado justificado</strong>
         {% elif student.annual.review_grade %}
         <div class="sp-row">
           <strong class="sp-review">Revisar grado · {{ grade(student.annual) }} → {{ grade(student) }}</strong>
-          {% if review_url %}
+          {% if review_url and not review_requested %}
           <a class="institutional-report-button institutional-report-button--secondary" href="{{ review_url }}">{{ 'Verificar promoción por examen' if student.grade|int > student.annual.grade|int else 'Abrir hallazgo' }}</a>
           {% endif %}
         </div>
+        {% if review_requested %}
+          {% if not grade_review %}
+          <small>Este cambio no tiene una revisión disponible en tu residencial. Consulta con supervisión.</small>
+          {% elif grade_review.status == 'justified' %}
+          <strong class="sp-exam">Cambio de grado justificado</strong>
+          {% else %}
+          <p>Comprueba los dos informes de Notas. Si hay un error, corrige el grado en el informe de origen y actualiza esta ficha.</p>
+          {% if grade_review.can_exam %}
+          <form class="sp-confirm" method="post" action="/ui/reports/progreso-estudiantil/revision">
+            {{ grade_fields(grade_review, 'exam') }}
+            <label><input type="checkbox" name="verified" value="yes" required> Verifiqué que el estudiante aprobó el examen de promoción.</label>
+            <div class="institutional-report-filter"><label for="exam-note">Observación (opcional)</label>
+              <input class="form-control" id="exam-note" name="note" maxlength="975"></div>
+            <button class="institutional-report-button institutional-report-button--primary" type="submit">Confirmar promoción por examen</button>
+          </form>
+          {% endif %}
+          <details class="sp-history">
+            <summary>{{ 'Justificar por otro motivo' if grade_review.can_exam else 'Justificar cambio de grado' }}</summary>
+            <form class="sp-confirm" method="post" action="/ui/reports/progreso-estudiantil/revision">
+              {{ grade_fields(grade_review, 'justify') }}
+              <div class="institutional-report-filter"><label for="grade-reason">Motivo y evidencia de la revisión</label>
+                <textarea class="form-control" id="grade-reason" name="note" maxlength="1000" required></textarea></div>
+              <button class="institutional-report-button institutional-report-button--primary" type="submit">Guardar justificación</button>
+            </form>
+          </details>
+          <small>Quedarán registrados tu usuario y la fecha. Las notas y el resultado de cierre se conservan.</small>
+          {% endif %}
+        {% endif %}
         {% endif %}
       </section>
       {% elif year-1 in years %}
@@ -287,7 +328,7 @@
         </form>
         <small>La confirmación abarca el año escolar completo, independientemente de la propuesta. Se conserva el historial de cambios.</small>
         {% else %}
-        <small>Supervisión o administración pueden corregir este resultado.</small>
+        <small>Este resultado requiere revisión de supervisión porque el expediente o la confirmación pertenece a otro residencial.</small>
         {% endif %}
         {% endif %}
       </section>
@@ -346,6 +387,7 @@
                 <td>
                   {% if annual and row.annual.grade %}{{ grade(row.annual) }} → {% endif %}{{ grade(row) }}
                   {% if annual and row.annual.exam_confirmed %}<strong class="sp-exam">Promoción por examen</strong>
+                  {% elif annual and row.annual.justified %}<strong class="sp-exam">Cambio justificado</strong>
                   {% elif annual and row.annual.review_grade %}<strong class="sp-review">Revisar grado</strong>{% endif %}
                 </td>
                 <td>{% if annual %}{{ row.annual.previous|grade_number }}<small>{{ row.annual.label }}</small>{% elif stat.points|length > 1 %}{{ stat.first|grade_number }}<small>{{ months[row.months[stat.points[0][0]]] }}</small>{% else %}—{% endif %}</td>
