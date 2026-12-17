@@ -101,6 +101,14 @@ class DataValidationRoutes(unittest.TestCase):
         result = self.client.post(self.url+'/exam', data=form)
         self.assertEqual(result.url.path, progress.PATH)
         self.assertEqual(result.context['subject'], 'math_grade')
+        closing = self.client.get(progress.PATH, params={**params, 'year': 2025})
+        self.assertEqual(closing.context['student']['status'], 'promoted')
+        self.assertIn('Promovido por examen', closing.text)
+        self.assertEqual(result.context['history'][0]['status'], 'promoted')
+        self.assertEqual(self.db.query(SchoolOutcome).count(), 0)
+        summary = self.client.get(progress.PATH, params=dict(view='summary', year=2025))
+        self.assertEqual(summary.context['distribution'][0][2], 1)
+        self.assertEqual(summary.context['breakdowns'][self.f.a.residential_id][0][2], 1)
         self.assertIn('Promoción por examen confirmada', result.text)
         self.assertNotIn('Revisar grado', result.text)
         next_report = SchoolGradeReport(proposal_id=self.f.proposal.proposal_id,
@@ -117,9 +125,11 @@ class DataValidationRoutes(unittest.TestCase):
         self.db.commit()
         with patch.object(progress, 'local_today', return_value=date(2027,1,31)):
             self.assertIn('Promoción por examen confirmada', self.client.get(progress.PATH,params=params).text)
+            self.assertEqual(self.client.get(progress.PATH,params={**params,'year':2025}).context['student']['status'],'promoted')
             item.grade_level='10'
             self.db.commit()
             self.assertIn('Revisar grado', self.client.get(progress.PATH,params=params).text)
+            self.assertEqual(self.client.get(progress.PATH,params={**params,'year':2025}).context['student']['status'],'pending')
             self.assertEqual(self.source.issue('grade_inconsistency')['status'],'pending')
 
     def local_progress(self):
@@ -132,8 +142,21 @@ class DataValidationRoutes(unittest.TestCase):
         return self.client.get(progress.PATH, params=dict(participant_id=self.f.participant.participant_id,
                                year=2026, compare='previous'))
 
+    def test_justifying_an_upward_jump_is_not_an_exam(self):
+        self.source.grade_pair(old_grade='8', new_grade='10')
+        page = self.local_progress()
+        detail = self.client.get(page.context['review_url'])
+        form = dict(targets=detail.context['detail']['token'], csrf_token=detail.context['csrf_token'],
+                    note='La escuela documentó una reclasificación.', back=detail.context['back'], **self.params)
+        saved = self.client.post(self.url+'/justify', data=form, follow_redirects=False)
+        self.assertEqual(saved.status_code, 303)
+        response = self.client.get(detail.context['back'])
+        self.assertIn('Cambio de grado justificado', response.text)
+        self.assertEqual(response.context['history'][0]['status'], 'pending')
+        self.assertNotIn('Promovido por examen', response.text)
+
     def test_residential_user_can_review_and_confirm_local_grade(self):
-        before, latest = self.source.grade_pair()
+        before, latest = self.source.grade_pair(old_grade='8', new_grade='10')
         page = self.local_progress()
         self.assertEqual(page.status_code, 200)
         self.assertIn('Verificar promoción por examen', page.text)
@@ -148,6 +171,12 @@ class DataValidationRoutes(unittest.TestCase):
         response = self.client.post(self.url+'/exam', data=form)
         self.assertEqual(response.status_code, 200)
         self.assertIn('Promoción por examen confirmada',response.text)
+        self.assertEqual(response.context['history'][0]['status'], 'promoted')
+        closure = self.client.get(response.context['url'](year=2025))
+        self.assertIn('Promovido por examen', closure.text)
+        self.assertIn('8.º → 10.º', closure.text)
+        self.assertIn('Corregir resultado', closure.text)
+        self.assertEqual(closure.context['distribution'][0][2], 1)
         event = self.db.scalar(select(DataValidationEvent).where(DataValidationEvent.kind=='exam_promotion'))
         self.assertEqual(event.actor_user_id,self.user.user_id)
         self.assertEqual(self.client.post(self.url+'/exam', data=form).status_code,409)
@@ -233,6 +262,7 @@ class DataValidationRoutes(unittest.TestCase):
         self.assertEqual(self.db.scalars(select(DataValidationEvent)).all(),[])
         result = self.client.post(action,data=form)
         self.assertIn('Promoción por examen confirmada',result.text)
+        self.assertEqual(result.context['history'][0]['status'], 'promoted')
         self.assertEqual(self.client.get(self.url).status_code,403)
         self.assertEqual(self.source.issue('grade_inconsistency')['status'],'justified')
         self.assertEqual(self.client.post(action,data=form).status_code,409)

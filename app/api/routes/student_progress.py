@@ -84,14 +84,14 @@ def report(
         sites.setdefault(site, request.session.get("active_residential_name", "Mi residencial"))
     records = service.deliveries(db, today, site, year=year, proposal_id=proposal_id)
     students = service.roster(records, subject, today)
-    service.decisions(db, students, year=year, site=site)
+    reviews = service.grade_reviews(db, site)
+    service.decisions(db, students, today, reviews, year=year, site=site)
     previous = []
     if students and year - 1 in years:
         previous = service.roster(service.deliveries(
             db, today, site, year=year - 1, proposal_id=proposal_id
         ), subject, today)
-    service.compare_years(students, previous)
-    service.apply_grade_reviews(db, students, site)
+    service.compare_years(students, previous, reviews)
     comparable = sum(row["annual"]["change"] is not None for row in students)
     open_year = service.is_open(year, today)
     # If nobody has two marks in the current cycle, show the available comparison.
@@ -122,7 +122,7 @@ def report(
         history = service.roster(service.deliveries(
             db, today, site, participant_id=student["id"], proposal_id=proposal_id
         ), subject, today)
-        service.decisions(db, history, participant_id=student["id"], site=site)
+        service.decisions(db, history, today, reviews, participant_id=student["id"], site=site)
         decision = service.decision_context(db, today, student, user)
         points, ticks = service.plot_data(student)
 
@@ -221,7 +221,8 @@ def confirm(
     if not records:
         raise HTTPException(404, "Participante no disponible en este período.")
     student = service.summarize(records, subject, year, today)
-    service.decisions(db, [student], year=year, participant_id=participant_id, site=site)
+    service.decisions(db, [student], today, service.grade_reviews(db, site),
+                      year=year, participant_id=participant_id, site=site)
     decision = service.decision_context(db, today, student, user)
     if not decision or decision.get("reason") or not decision["can_confirm"]:
         raise HTTPException(403, "No tienes permiso para confirmar este resultado.")

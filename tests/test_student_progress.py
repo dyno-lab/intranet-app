@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.testclient import TestClient
-from sqlalchemy import Column, MetaData, Table, create_engine
+from sqlalchemy import Column, MetaData, Table, create_engine, text
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
 from starlette.middleware.sessions import SessionMiddleware
@@ -173,12 +173,84 @@ class StudentProgressTests(unittest.TestCase):
         self.assertEqual(ctx["student"]["metric"]["marks"], [70, 82, 77])
         self.assertEqual(ctx["student"]["metric"]["change"], 7)
         self.assertEqual(ctx["student"]["metric"]["recent"], -5)
-        self.assertEqual(ctx["student"]["status"], "pending")
+        self.assertEqual(ctx["student"]["status"], "promoted")
         self.assertEqual(ctx["history"][1]["metric"]["marks"], [82])
         self.assertEqual(ctx["history"][1]["status"], "open")
         self.assertEqual(self.page(participant_id=1, proposal_id=1).context["student"]["metric"]["recent"], -3)
         self.assertEqual(self.page(participant_id=1, subject="elective_1_grade").context["student"]["metric"]["change"], -16)
         self.assertIn("Sin notas registradas", self.page(participant_id=4).text)
+
+    def test_promotion_follows_next_year_across_proposals_in_history_and_summary(self):
+        with self.engine.begin() as conn:
+            conn.execute(text("UPDATE school_grade_report_items SET grade_level='7' WHERE participant_id=1 AND report_id<>6"))
+            conn.execute(text("UPDATE school_grade_report_items SET grade_level='8', average_grade=NULL WHERE report_id=6"))
+        closing = self.page(participant_id=1, proposal_id=1, subject="science_grade")
+        self.assertEqual(closing.context["student"]["status"], "promoted")
+        self.assertIn("Pasó de grado · Automático", closing.text)
+        self.assertIn("7.º → 8.º", closing.text)
+        self.assertIn("Corregir resultado", closing.text)
+        history = self.page(participant_id=1, year=2026).context["history"]
+        self.assertEqual([r["status"] for r in history], ["promoted", "open"])
+        summary = self.page(view="summary").context
+        self.assertEqual([part[2] for part in summary["distribution"]], [1, 0, 0, 2])
+        self.assertEqual(summary["breakdowns"][1], summary["distribution"])
+        with Session(self.engine) as db:
+            self.assertEqual(db.query(progress.SchoolOutcome).count(), 0)
+
+    def test_recalculates_without_awarding_unverified_or_nonconsecutive_progress(self):
+        for grade, expected, label in (
+            ("5", "pending", "Posible repetición"), ("7", "pending", "Verificar promoción por examen"),
+            ("4", "pending", "Revisar grado"), ("EE", "pending", "Por confirmar"),
+            ("6", "promoted", "Pasó de grado · Automático"), (None, "pending", "Por confirmar"),
+        ):
+            with self.subTest(grade=grade):
+                with self.engine.begin() as conn:
+                    conn.execute(text("UPDATE school_grade_report_items SET grade_level=:g WHERE report_id=6"), {"g": grade})
+                closing = self.page(participant_id=1)
+                self.assertEqual(closing.context["student"]["status"], expected)
+                self.assertIn(label, closing.text)
+        with self.engine.begin() as conn:
+            conn.execute(text("UPDATE school_grade_reports SET report_year=2027 WHERE report_id=6"))
+            conn.execute(text("UPDATE school_grade_report_items SET grade_level='6' WHERE report_id=6"))
+        with patch.object(routes, "local_today", return_value=date(2028, 1, 5)):
+            self.assertEqual(self.page(participant_id=1).context["student"]["status"], "promoted")
+            with self.engine.begin() as conn:
+                conn.execute(text("DELETE FROM school_grade_report_items WHERE report_id=7"))
+            self.assertEqual(self.page(participant_id=1).context["student"]["status"], "pending")
+
+    def test_no_future_grade_before_new_school_year_or_from_an_old_proposal(self):
+        with patch.object(routes, "local_today", return_value=date(2026, 7, 31)):
+            self.assertEqual(self.page(participant_id=1).context["student"]["status"], "pending")
+        with self.engine.begin() as conn:
+            conn.execute(text("UPDATE school_grade_report_items SET grade_level='3' WHERE report_id=3 AND participant_id=1"))
+        # Filtering to an older proposal must not manufacture a 5 -> 6 promotion after a correction.
+        for filters in ({}, {"proposal_id": 2}):
+            self.assertEqual(self.page(participant_id=1, **filters).context["student"]["status"], "pending")
+
+    def test_manual_override_and_reopened_closure_take_priority(self):
+        page = self.page(participant_id=1)
+        self.assertEqual(page.context["student"]["status"], "promoted")
+        token = page.context["csrf_token"]
+        self.assertEqual(self.post(token, outcome="retained").status_code, 303)
+        self.assertEqual(self.page(participant_id=1).context["student"]["status"], "retained")
+        self.assertEqual(self.post(token, revision=1, outcome="pending").status_code, 303)
+        self.assertEqual(self.page(participant_id=1, year=2026).context["history"][0]["status"], "pending")
+        self.assertEqual(self.page(view="summary").context["distribution"][0][2], 0)
+
+    def test_transfer_does_not_reveal_next_grade_to_former_site(self):
+        with self.engine.begin() as conn:
+            conn.execute(text("UPDATE school_grade_reports SET residential_id=2 WHERE report_id=6"))
+            conn.execute(text("UPDATE participants SET residential_id=2 WHERE participant_id=1"))
+        local = self.page(participant_id=1)
+        self.assertEqual(local.context["student"]["status"], "pending")
+        self.assertNotIn("5.º → 6.º", local.text)
+        self.user.role = "supervisor"
+        self.client.cookies.clear()  # A fresh session has no active residential selection.
+        global_view = self.page(view="summary").context
+        self.assertEqual(global_view["distribution"][0][2], 1)
+        self.assertEqual(global_view["breakdowns"][1][0][2], 1)
+        self.assertEqual(global_view["breakdowns"][2][0][2], 0)
+        self.assertEqual(self.page(residential_id=1, view="summary").context["distribution"][0][2], 0)
 
     def test_check_filters_and_return_to_selected_student(self):
         self.user.role = "supervisor"
@@ -225,7 +297,7 @@ class StudentProgressTests(unittest.TestCase):
         self.assertIsNone(ctx["student"])
         self.assertEqual(len(ctx["students"]), 4)
         self.assertEqual({r["id"] for r in ctx["groups"][2]}, {2, 3})
-        self.assertEqual(ctx["distribution"][-1][-1], 4)
+        self.assertEqual([part[2] for part in ctx["distribution"]], [1, 0, 0, 3])
         self.assertEqual(self.page(participant_id=3).context["student"]["metric"]["change"], -2)
         self.assertEqual(len(self.page(residential_id=1).context["students"]), 3)
         self.client.get("/test/site")
@@ -293,18 +365,23 @@ class StudentProgressTests(unittest.TestCase):
         self.assertEqual(self.post(token, participant_id=2, residential_id=2).status_code, 403)
         self.assertEqual(self.post(token, participant_id=2).status_code, 404)
         self.assertEqual(self.post(token, outcome="graduated").status_code, 422)
-        self.assertEqual(self.page().context["student"]["status"], "pending")
+        self.assertEqual(self.page(participant_id=1).context["student"]["status"], "promoted")
         self.assertNotIn('id="outcome"', self.page(year=2026).text)
         with patch.object(routes, "local_today", return_value=date(2027, 5, 30)):
             self.assertEqual(self.post(token, grade="6", year=2026).status_code, 422)
         with patch.object(routes, "local_today", return_value=date(2027, 5, 31)):
             self.assertEqual(self.post(token, grade="6", year=2026).status_code, 303)
-        self.assertEqual(self.page(year=2025).context["student"]["status"], "pending")
+        self.assertEqual(self.page(year=2025, participant_id=1).context["student"]["status"], "promoted")
+        with Session(self.engine) as db:
+            self.assertIsNone(db.get(progress.SchoolOutcome, (1, 2025, 1)))
 
     def test_graduation_separate_from_promotion(self):
         self.user.role = "admin"
-        token = self.page(participant_id=2).context["csrf_token"]
+        closing = self.page(participant_id=2)
+        self.assertIn("Confirmar graduación", closing.text)
+        self.assertEqual(closing.context["student"]["status"], "pending")
+        token = closing.context["csrf_token"]
         params = dict(participant_id=2, grade="12", residential_id=2)
         self.assertEqual(self.post(token, **params).status_code, 422)
         self.assertEqual(self.post(token, outcome="graduated", **params).status_code, 303)
-        self.assertEqual([part[2] for part in self.page().context["distribution"]], [0, 0, 1, 3])
+        self.assertEqual([part[2] for part in self.page().context["distribution"]], [1, 0, 1, 2])

@@ -30,10 +30,25 @@ presupuestaria sigue siendo el prototipo independiente existente.
   administración puede marcar **Promoción por examen** después de verificar
   el caso. El hallazgo pasa a **Justificado** y conserva usuario, fecha, grados
   y observación opcional. La ficha y el resumen anual de Progreso estudiantil
-  muestran la confirmación. El resultado de cierre de mayo se gestiona aparte.
+  muestran la confirmación y cuentan la promoción en el cierre del año anterior.
   Una nueva entrega con los mismos grados, años, propuestas y residenciales
   conserva la justificación. Un cambio que siga siendo inconsistente requiere
   otra revisión. La opción no aplica a descensos.
+- **Promoción de grado** se calcula al consultar cada cierre de mayo, incluidos
+  los anteriores. Se compara el último grado registrado en cada uno de
+  dos años consecutivos de agosto a mayo, incluso si cambia la propuesta o
+  falta el promedio. Se respeta el cierre tardío de junio de 2026. El filtro
+  de propuesta define el listado del año consultado. La comparación de grados
+  para el cierre abarca las propuestas del ámbito residencial seleccionado.
+  Un avance de un grado entre 1.º y 12.º cuenta como **Pasó de grado · Automático**. Para contar
+  un salto mayor debe constar una promoción por examen para esa transición
+  exacta. Una justificación por otro motivo no confirma el ascenso.
+- El resultado se cuenta una vez por estudiante y año, en el residencial
+  del cierre. En un traslado, solo una consulta que abarque ambos residenciales
+  puede usar los grados de los dos. Repeticiones, descensos, graduaciones y
+  datos no comparables quedan pendientes de verificación. Consultar el
+  reporte no crea eventos. La última decisión manual vigente para el grado
+  y residencial, incluso **Por confirmar**, tiene prioridad sobre el cálculo.
 - En **Reportes → Progreso estudiantil**, cada usuario puede abrir las dos filas
   de Notas y corregir el grado en los informes editables de su residencial.
   Los períodos cerrados y las propuestas finalizadas conservan la consulta.

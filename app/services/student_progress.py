@@ -192,10 +192,9 @@ def grade_reference(year, previous, current):
     return sha256(json.dumps(values).encode()).hexdigest()
 
 
-def apply_grade_reviews(db, students, site):
-    reviews = {r["annual"]["grade_ref"]: r["annual"] for r in students if r["annual"]["review_grade"]}
-    if not reviews:
-        return
+def grade_reviews(db, site):
+    """Both the comparison and the preceding May closure use the same verified transition."""
+    reviews = {}
     query = select(DataValidationIssue.evidence_json).where(
         DataValidationIssue.kind == "grade", DataValidationIssue.status == "justified")
     if site is not None:
@@ -203,18 +202,18 @@ def apply_grade_reviews(db, students, site):
                             DataValidationIssue.other_residential_id.in_(ids(site)))
     for evidence in db.scalars(query):
         data = json.loads(evidence)
-        if data.get("grade_ref") in reviews:
-            reviews[data["grade_ref"]].update(review_grade=False, justified=True,
-                                              exam_confirmed=bool(data.get("exam_confirmed")))
+        if data.get("grade_ref"):
+            reviews[data["grade_ref"]] = "exam" if data.get("exam_confirmed") is True else "justified"
+    return reviews
 
 
-def grade_transitions(db, today, residential_id, linked_ids):
-    """Latest grade of two consecutive cycles. Admission to the later proposal scopes the finding."""
+def latest_grades(db, today, residential_id, *criteria):
+    """Use the same last non-empty grade across proposals for validation and promotion."""
     records = db.execute(
         select(Item.participant_id, Item.grade_level, Report.report_year, Report.report_month,
                Report.report_id, Report.proposal_id, Report.residential_id)
         .select_from(Report).join(Item, Item.report_id == Report.report_id)
-        .where(*available_reports(today, residential_id), Item.participant_id.in_(linked_ids),
+        .where(*available_reports(today, residential_id), *criteria,
                Report.residential_id.is_not(None), Item.grade_level.is_not(None))
         .order_by(*delivery_order())
     )
@@ -223,13 +222,19 @@ def grade_transitions(db, today, residential_id, linked_ids):
         if row.grade_level:
             year = school_year(row.report_year, closing_month(row.report_month))
             latest[row.participant_id, year] = row
+    return latest
+
+
+def grade_transitions(db, today, residential_id, linked_ids):
+    """Latest grade of two consecutive cycles. Admission to the later proposal scopes the finding."""
+    latest = latest_grades(db, today, residential_id, Item.participant_id.in_(linked_ids))
     for (participant_id, year), current in latest.items():
         previous = latest.get((participant_id, year - 1))
         if previous and grade_needs_review(previous.grade_level, current.grade_level):
             yield year, previous, current
 
 
-def compare_years(students, previous):
+def compare_years(students, previous, reviews):
     prior = {row["id"]: row for row in previous}
     for row in students:
         before = prior.get(row["id"])
@@ -240,8 +245,8 @@ def compare_years(students, previous):
         new_grade = row["grade"]
         review = grade_needs_review(old_grade, new_grade)
         ref = grade_reference(row["year"], before["grade_source"], row["grade_source"]) if review else None
-        row["annual"] = dict(previous=initial, current=latest, review_grade=review,
-                             grade_ref=ref, exam_confirmed=False, justified=False,
+        row["annual"] = dict(previous=initial, current=latest, review_grade=review and ref not in reviews,
+                             grade_ref=ref, exam_confirmed=reviews.get(ref) == "exam", justified=ref in reviews,
                              label=metric["label"] if metric else "Sin nota",
                              grade=old_grade,
                              **comparison([initial, latest]))
@@ -274,25 +279,61 @@ def plot_data(student):
             [(y(value), value) for value in ticks])
 
 
-def decisions(db, students, *, year=None, participant_id=None, site=None):
-    """Attach only decisions for the displayed residence and recorded grade."""
-    if not students:
+def apply_progression(student, grades, reviews):
+    """Derive the outcome of the earlier cycle. Never create a manual confirmation on read."""
+    pid, year = student["id"], student["year"]
+    before, after = grades.get((pid, year)), grades.get((pid, year + 1))
+    if not before or (before.residential_id, before.grade_level) != (student["site"], student["grade"]):
+        return
+    if not after:
+        if before.grade_level == "12":
+            student["closing_label"] = "Confirmar graduación"
+        return
+    if not before.grade_level.isdecimal() or not after.grade_level.isdecimal():
+        return
+    old, new = int(before.grade_level), int(after.grade_level)
+    if not (1 <= old <= 12 and 1 <= new <= 12):
+        return
+    student["next_grade"] = after.grade_level
+    if new == old + 1:
+        student.update(status="promoted", automatic=True, closing_label="Pasó de grado · Automático")
+    elif new == old:
+        student["closing_label"] = "Posible repetición · Revisar"
+    elif new < old:
+        student["closing_label"] = "Revisar grado"
+    else:
+        review = reviews.get(grade_reference(year + 1, before, after))
+        if review == "exam":
+            student.update(status="promoted", automatic=True, closing_label="Promovido por examen")
+        elif not review:
+            student["closing_label"] = "Verificar promoción por examen"
+
+
+def decisions(db, students, today, reviews, *, year=None, participant_id=None, site=None):
+    """A manual decision, including an explicit reopening, takes precedence over inference."""
+    closed = [s for s in students if s["status"] != "open"]
+    if not closed:
         return
     query = select(SchoolOutcome)
+    criteria = []
     if year is not None:
         query = query.where(SchoolOutcome.school_year == year)
+        criteria.append(or_(cycle_filter(year), cycle_filter(year + 1)))
     if participant_id is not None:
         query = query.where(SchoolOutcome.participant_id == participant_id)
+        criteria.append(Item.participant_id == participant_id)
     if site is not None:
         query = query.where(SchoolOutcome.residential_id.in_(ids(site)))
     latest = {}
     for event in db.scalars(query.order_by(SchoolOutcome.revision)):
         latest[(event.participant_id, event.school_year)] = event
-    for student in students:
+    grades = latest_grades(db, today, site, *criteria)
+    for student in closed:
         event = latest.get((student["id"], student["year"]))
-        if (event and event.residential_id == student["site"] and event.grade_level == student["grade"]
-                and student["status"] != "open"):
+        if event and event.residential_id == student["site"] and event.grade_level == student["grade"]:
             student["status"] = event.outcome
+        else:
+            apply_progression(student, grades, reviews)
 
 
 def decision_context(db, today, student, user):
@@ -319,8 +360,9 @@ def decision_context(db, today, student, user):
     choices = {"promoted": "Pasó de grado", "retained": "No promovido"}
     if student["grade"] == "12":
         choices = {"graduated": "Graduación", "retained": "No promovido"}
-    if events:
+    if events or student.get("automatic"):
         choices["pending"] = "Por confirmar"
+    if events:
         choices.pop(student["status"], None)
     visible = [event for event in events if event.residential_id == student["site"]]
     local = (user.role == "user" and getattr(user, "_active_residential_id", None) == student["site"]

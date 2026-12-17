@@ -31,7 +31,7 @@
   <input type="hidden" name="back" value="{{ url() }}">
 {% endmacro %}
 {% macro result(row) -%}
-  <span class="sp-status sp-{{ row.status }}">{{ status[row.status] }}</span>
+  <span class="sp-status sp-{{ row.status }}">{{ row.closing_label or status[row.status] }}</span>
 {%- endmacro %}
 {% macro change(n) -%}
   <span class="{{ 'sp-up' if n is not none and n > 0 else 'sp-down' if n is not none and n < 0 else '' }}">{{ n|grade_number(true) }}</span>
@@ -176,7 +176,7 @@
           <b>{{ term.metric.last|grade_number }}</b>
         </div>
         {% endfor %}
-        <small>Se compara la última nota disponible de cada año escolar. El cambio de grado se confirma por separado.</small>
+        <small>Se compara la última nota disponible de cada año escolar. El avance de grado se refleja en el cierre del año anterior.</small>
         {% if student.annual.exam_confirmed %}
         <strong class="sp-exam">✓ Promoción por examen confirmada</strong>
         {% elif student.annual.justified %}
@@ -213,7 +213,7 @@
               <button class="institutional-report-button institutional-report-button--primary" type="submit">Guardar justificación</button>
             </form>
           </details>
-          <small>Quedarán registrados tu usuario y la fecha. Las notas y el resultado de cierre se conservan.</small>
+          <small>Se registran tu usuario y la fecha. Una promoción por examen actualiza el cierre anterior si no tiene una decisión manual.</small>
           {% endif %}
         {% endif %}
         {% endif %}
@@ -286,6 +286,19 @@
           <div><span class="sp-kicker">Cierre de mayo · {{ year + 1 }}</span><h2>Resultado del año escolar</h2></div>
           {{ result(student) }}
         </div>
+        {% if student.next_grade %}
+        <div class="mt-2">
+          <strong>{{ grade(student) }} → {{ student.next_grade }}.º</strong>
+          <span> · {{ year }}–{{ year + 1 }} → {{ year + 1 }}–{{ year + 2 }}</span>
+        </div>
+        {% if student.automatic %}
+        <small>Faro detectó el avance en Notas escolares y ya lo incluyó en el total de promovidos.</small>
+        {% else %}
+        <small>El cierre queda por confirmar. Comprueba los grados de ambos años escolares.
+          <a class="sp-link" href="{{ url(year=year+1, proposal_id=none) }}#comparacion">Comparar todas las propuestas</a>
+        </small>
+        {% endif %}
+        {% endif %}
         {% if decision.reason %}
         <small>{{ decision.reason }}</small>
         {% else %}
@@ -301,6 +314,10 @@
         {% endif %}
         {% endif %}
         {% if decision.can_confirm %}
+        {% if student.automatic %}
+        <details class="sp-history"><summary>Corregir resultado</summary>
+          <small>Una decisión manual tendrá prioridad sobre el cálculo automático.</small>
+        {% endif %}
         <form class="sp-confirm" action="/ui/reports/progreso-estudiantil/resultado" method="post">
           <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
           <input type="hidden" name="participant_id" value="{{ student.id }}">
@@ -323,12 +340,13 @@
           </div>
           <label><input type="checkbox" name="verified" required> Verifiqué el resultado con la escuela.</label>
           <button class="institutional-report-button institutional-report-button--primary" type="submit">
-            {{ 'Guardar corrección' if decision.revision else 'Confirmar resultado' }}
+            {{ 'Guardar corrección' if decision.revision or student.automatic else 'Confirmar resultado' }}
           </button>
         </form>
         <small>La confirmación abarca el año escolar completo, independientemente de la propuesta. Se conserva el historial de cambios.</small>
+        {% if student.automatic %}</details>{% endif %}
         {% else %}
-        <small>Este resultado requiere revisión de supervisión porque el expediente o la confirmación pertenece a otro residencial.</small>
+        <small>Solo supervisión puede corregir este resultado porque el expediente o la confirmación pertenece a otro residencial.</small>
         {% endif %}
         {% endif %}
       </section>
@@ -354,6 +372,9 @@
         <div class="sp-legend">
           {% for key,label,n in distribution %}<span class="sp-status sp-{{ key }}">{{ label }} <b>{{ n }}</b></span>{% endfor %}
         </div>
+        {% if not open_year and not annual %}
+        <small>El total de promovidos incluye los avances de un grado y las promociones por examen confirmadas. Las decisiones manuales tienen prioridad.</small>
+        {% endif %}
         {% if global_view and not site %}<small>Se cuenta una vez a cada estudiante, en el residencial de su entrega más reciente del período.</small>{% endif %}
       </section>
       <div class="{{ 'sp-summary' if groups|length > 1 }}">
@@ -398,7 +419,7 @@
               </tbody>
             </table>
           </div>
-          <small>El guion indica que faltan datos para comparar. La promoción se confirma a partir del 31 de mayo.</small>
+          <small>El guion indica que faltan datos para comparar. Puedes corregir el resultado escolar desde el 31 de mayo.</small>
         </section>
       </div>
       {% endif %}
