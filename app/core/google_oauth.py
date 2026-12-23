@@ -79,7 +79,7 @@ def create_google_oauth_client(configuration: GoogleOAuthConfiguration):
         client_id=configuration.client_id,
         client_secret=configuration.client_secret,
         server_metadata_url=GOOGLE_DISCOVERY_URL,
-        client_kwargs={"scope": GOOGLE_SCOPES},
+        client_kwargs={"scope": GOOGLE_SCOPES, "code_challenge_method": "S256"},
     )
     return oauth.google
 

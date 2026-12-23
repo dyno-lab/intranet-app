@@ -15,6 +15,7 @@ OUTCOMES = {
     "inactive": "Cuenta inactiva",
     "local_disabled": "Acceso local deshabilitado",
     "invalid_password": "Credenciales incorrectas",
+    "rate_limited": "Límite temporal de intentos de acceso local",
     "identity_conflict": "Vinculación de cuenta no válida",
     "unverified": "Identidad no comprobada",
 }
@@ -31,23 +32,29 @@ def start_google_login_event(db: Session) -> int:
     return event_id
 
 
+def login_event_identifier(identifier: str | None) -> str | None:
+    """Use the same identifier for throttling and display in the audit log."""
+    identifier = (identifier or "").strip()
+    if len(identifier) > 320 or not identifier.isprintable() or len(identifier.encode("utf-16-le")) > 640:
+        return None
+    return identifier or None
+
+
 def record_login_event(
     db: Session, method: str, outcome: str, identifier: str | None, user_id: int | None = None,
     *, pending_google_id: int | None = None,
 ) -> None:
     """Commit the login decision and any pending first-time Google link together."""
-    identifier = (identifier or "").strip()
-    if len(identifier) > 320 or not identifier.isprintable() or len(identifier.encode("utf-16-le")) > 640:
-        identifier = ""
+    identifier = login_event_identifier(identifier)
     if pending_google_id is None:
-        db.add(PlatformLoginEvent(method=method, outcome=outcome, identifier=identifier or None, user_id=user_id))
+        db.add(PlatformLoginEvent(method=method, outcome=outcome, identifier=identifier, user_id=user_id))
     else:
         # Atomically finalize this attempt once; a repeated callback cannot replace a final result.
         db.execute(
             update(PlatformLoginEvent)
             .where(PlatformLoginEvent.event_id == pending_google_id,
                    PlatformLoginEvent.method == "google", PlatformLoginEvent.outcome == "google_pending")
-            .values(outcome=outcome, identifier=identifier or None, user_id=user_id, occurred_at=func.sysutcdatetime())
+            .values(outcome=outcome, identifier=identifier, user_id=user_id, occurred_at=func.sysutcdatetime())
         )
     db.commit()
 

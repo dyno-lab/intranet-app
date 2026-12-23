@@ -343,7 +343,8 @@ class PlatformSettingsTests(unittest.TestCase):
                 self.assertEqual(db.statements, [])
                 self.assertEqual(db.flushes, 0)
 
-    def test_bootstrap_creates_local_admin_and_assigns_permission(self):
+    @patch.object(auth, "local_login_retry_after", return_value=0)
+    def test_bootstrap_creates_local_admin_and_assigns_permission(self, _guard):
         plain_password = "A-secure-temporary-password"
         permission = _permission(1, MANAGE_PLATFORM_SETTINGS)
         db = _Database(
@@ -379,9 +380,10 @@ class PlatformSettingsTests(unittest.TestCase):
         login_request = _Request()
         login_response = auth.login(
             request=login_request,
+            csrf_token=auth._faro_login_csrf_token(login_request),
             username=user.username,
             password=plain_password,
-            db=_Database(results=[_Result(scalar=user)]),
+            db=_Database(results=[_Result(scalar=user), _Result()]),
         )
         self.assertEqual(login_response.status_code, 303)
         self.assertEqual(login_response.headers["location"], "/home")

@@ -26,6 +26,7 @@ from app.core.google_oauth import (  # noqa: E402
     validate_google_identity,
 )
 import app.models.residential  # noqa: E402, F401
+from app.models.browser_session import BrowserSession
 from app.models.platform_login_event import PlatformLoginEvent
 from app.models.user import User  # noqa: E402
 
@@ -90,6 +91,8 @@ class _Database:
 
     def execute(self, statement):
         self.statements.append(statement)
+        if getattr(statement, "is_delete", False):
+            return _Result([], rowcount=0)
         if getattr(statement, "is_update", False):
             return _Result([], rowcount=self.update_rowcount)
         if not self.results:
@@ -168,11 +171,13 @@ class SessionAndLocalLoginTests(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "32 random characters"):
                         require_session_secret()
 
-    def test_local_login_rejects_inactive_user(self):
+    @patch.object(auth, "local_login_retry_after", return_value=0)
+    def test_local_login_rejects_inactive_user(self, _guard):
         request = _Request()
         db = _Database([[_user(1, is_active=False)]])
         response = auth.login(
             request=request,
+            csrf_token=auth._faro_login_csrf_token(request),
             username="user-1",
             password="not-checked",
             db=db,
@@ -187,7 +192,11 @@ class SessionAndLocalLoginTests(unittest.TestCase):
             "other": "value",
         })
 
-        response = auth.logout(request)
+        request.session["logout_csrf_token"] = "logout-test"
+        request.session["browser_session"] = "browser-test"
+        db = _Database([])
+        response = auth.logout(request, csrf_token="logout-test", db=db)
+        self.assertEqual(db.commits, 1)
 
         self.assertEqual(response.status_code, 303)
         self.assertEqual(response.headers["location"], "/home")
@@ -276,6 +285,13 @@ class GoogleIdentityValidationTests(unittest.TestCase):
 
 
 class GoogleOAuthRouteTests(unittest.IsolatedAsyncioTestCase):
+    def assert_browser_session(self, session, user_id, version):
+        self.assertEqual(set(session), {"user_id", "session_version", "browser_session", "logout_csrf_token"})
+        self.assertEqual((session["user_id"], session["session_version"]), (user_id, version))
+        self.assertTrue(session["browser_session"])
+        self.assertTrue(session["logout_csrf_token"])
+        self.assertNotEqual(session["logout_csrf_token"], session["browser_session"])
+
     async def test_disabled_feature_flag_returns_not_found(self):
         with patch.object(settings, "GOOGLE_OAUTH_ENABLED", False):
             with self.assertRaises(HTTPException) as raised:
@@ -371,6 +387,7 @@ class GoogleOAuthRouteTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(req.method, "POST")
                 fields = parse_qs(req.content.decode())
                 self.assertEqual(fields["code"], ["test-code"])
+                self.assertTrue(fields["code_verifier"][0])
                 self.assertEqual(fields["redirect_uri"], [CONFIGURATION.redirect_uri])
                 now = int(time())
                 claims = _claims(iat=now, exp=now + 300, nonce=params["nonce"][0])
@@ -389,13 +406,16 @@ class GoogleOAuthRouteTests(unittest.IsolatedAsyncioTestCase):
             params = parse_qs(urlsplit(login.headers["location"]).query)
             self.assertEqual(params["nonce"], [session[GOOGLE_NONCE_SESSION_KEY]])
             self.assertIn("openid", params["scope"][0].split())
+            self.assertEqual(params["code_challenge_method"], ["S256"])
+            self.assertTrue(params["code_challenge"][0])
+            self.assertNotIn("code_verifier", params)
             callback = request("/auth/google/callback", state=params["state"][0], code="test-code")
             response = await auth.google_callback(callback, db)
         self.assertEqual(response.status_code, 303)
         self.assertEqual(response.headers["location"], "/home")
-        self.assertEqual(session, {"user_id": 8, "session_version": 1})
+        self.assert_browser_session(session, 8, 1)
         self.assertEqual(db.commits, 2)
-        self.assertEqual(db.added, [])
+        self.assertEqual([type(row) for row in db.added], [BrowserSession])
         self.assertTrue(db.statements[-1].is_update)
 
     async def test_state_mismatch_from_authlib_is_rejected(self):
@@ -476,9 +496,10 @@ class GoogleOAuthRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 303)
         self.assertEqual(response.headers["location"], "/home")
         self.assertEqual(user.google_sub, "google-subject-123")
-        self.assertEqual(request.session, {"user_id": 7, "session_version": 2})
+        self.assert_browser_session(request.session, 7, 2)
         self.assert_google_event(db, "success", 7)
-        self.assertEqual(len(db.added), 2)
+        self.assertEqual(len(db.added), 3)
+        self.assertEqual(sum(isinstance(r, BrowserSession) for r in db.added), 1)
 
     async def test_sql_server_unknown_rowcount_accepts_confirmed_link(self):
         user = _user(7)
@@ -487,7 +508,7 @@ class GoogleOAuthRouteTests(unittest.IsolatedAsyncioTestCase):
             update_rowcount=-1,
         )
         self.assertEqual(response.status_code, 303)
-        self.assertEqual(request.session, {"user_id": 7, "session_version": 2})
+        self.assert_browser_session(request.session, 7, 2)
         self.assertEqual(db.commits, 1)
 
     async def test_sql_server_unknown_rowcount_rejects_unconfirmed_link(self):
@@ -543,9 +564,10 @@ class GoogleOAuthRouteTests(unittest.IsolatedAsyncioTestCase):
         user = _user(8, google_sub="google-subject-123")
         response, request, db = await self._callback([[user]])
         self.assertEqual(response.status_code, 303)
-        self.assertEqual(request.session, {"user_id": 8, "session_version": 1})
+        self.assert_browser_session(request.session, 8, 1)
         self.assert_google_event(db, "success", 8)
-        self.assertEqual(len(db.statements), 1)
+        self.assertEqual(len(db.statements), 2)
+        self.assertTrue(db.statements[-1].is_delete)
 
     async def test_different_existing_google_subject_is_rejected(self):
         user = _user(9, google_sub="different-subject")

@@ -20,6 +20,7 @@
           <a class="btn btn-primary" href="/platform/settings">Configuración de plataforma</a>
           {% endif %}
           <form method="post" action="/logout">
+            <input type="hidden" name="csrf_token" value="{{ request.session.get('logout_csrf_token', '') }}">
             <button class="btn btn-outline-secondary" type="submit">Cerrar sesión</button>
           </form>
         </div>

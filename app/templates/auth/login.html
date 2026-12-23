@@ -439,6 +439,7 @@
             </a>
 
             <form method="post">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token }}">
               <div class="mb-3">
                 <label class="form-label" for="username">Usuario</label>
                 <input id="username" class="form-control" name="username" placeholder="Ingresa tu usuario" required>

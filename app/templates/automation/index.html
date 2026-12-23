@@ -116,7 +116,10 @@
         <span class="automation-session-role" data-session-role="{{ current_user.role }}" title="Rol de la cuenta autenticada">{{ {'admin': 'admin', 'supervisor': 'supervisor', 'viewer': 'solo consulta'}.get(current_user.role, current_user.role) }}</span>
       </div>
       <a class="automation-action" href="/home"><svg class="automation-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="m3 10 9-7 9 7M5 9v12h5v-7h4v7h5V9"/></svg>Volver a Home</a>
-      <form method="post" action="/logout"><button class="automation-action automation-logout" type="submit"><svg class="automation-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 4H4v16h6m4-13 5 5-5 5M8 12h11"/></svg>Cerrar sesión</button></form>
+      <form method="post" action="/logout">
+        <input type="hidden" name="csrf_token" value="{{ request.session.get('logout_csrf_token', '') }}">
+        <button class="automation-action automation-logout" type="submit"><svg class="automation-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M10 4H4v16h6m4-13 5 5-5 5M8 12h11"/></svg>Cerrar sesión</button>
+      </form>
     </div>
   </header>
   <div class="automation-preview-shell">

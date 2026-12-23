@@ -11,7 +11,7 @@ os.environ.setdefault("DB_NAME", "test-db")
 os.environ.setdefault("DB_USER", "test-user")
 os.environ.setdefault("DB_PASSWORD", "test-password")
 
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI
 from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, select
@@ -20,7 +20,9 @@ from sqlalchemy.pool import StaticPool
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.deps import get_db
-from app.api.routes import auth, platform_settings
+from app.api.routes import auth, platform_settings, portal
+from app.core.session_security import enforce_browser_session
+from app.models.browser_session import BrowserSession
 from app.core.platform_permissions import MANAGE_PLATFORM_SETTINGS
 from app.core.security import hash_password
 from app.models.base import Base
@@ -43,7 +45,7 @@ class PlatformLoginLogTests(unittest.TestCase):
         def configure_sqlite(connection, _):
             connection.create_function("sysutcdatetime", 0, lambda: datetime.now(timezone.utc).isoformat())
 
-        models = (PlatformLoginEvent, PlatformPermission, Residential, User, UserPlatformPermission, UserResidential)
+        models = (BrowserSession, PlatformLoginEvent, PlatformPermission, Residential, User, UserPlatformPermission, UserResidential)
         Base.metadata.create_all(self.engine, tables=[model.__table__ for model in models])
         with Session(self.engine) as db:
             password_hash = hash_password("test-password")
@@ -56,8 +58,9 @@ class PlatformLoginLogTests(unittest.TestCase):
             db.add(UserPlatformPermission(user_id=manager.user_id, permission_id=permission.permission_id))
             db.commit()
 
-        app = FastAPI()
+        app = FastAPI(dependencies=[Depends(enforce_browser_session)])
         app.include_router(auth.router)
+        app.include_router(portal.router)
         app.include_router(platform_settings.router)
         app.mount("/static", StaticFiles(directory="app/static"), name="static")
         app.add_middleware(SessionMiddleware, secret_key="platform-login-history-test-secret")
@@ -71,8 +74,10 @@ class PlatformLoginLogTests(unittest.TestCase):
         self.addCleanup(self.client.close)
         self.log = "/platform/settings/access-log"
 
-    def login(self, username, password):
-        return self.client.post("/login", data={"username": username, "password": password})
+    def login(self, username, password, client=None):
+        client = client or self.client
+        token = client.get("/login").context["csrf_token"]
+        return client.post("/login", data={"username": username, "password": password, "csrf_token": token})
 
     def test_login_audit_and_permission_through_platform_routes(self):
         self.assertEqual(self.client.get(self.log).status_code, 303)
@@ -84,8 +89,9 @@ class PlatformLoginLogTests(unittest.TestCase):
             success.occurred_at = datetime(2026, 1, 15, 16, 30, tzinfo=timezone.utc)
             db.commit()
 
-        for unknown_or_known in ("unknown@example.net", "manager"):
-            self.assertEqual(self.login(unknown_or_known, "wrong-test-password").status_code, 200)
+        with TestClient(self.client.app, follow_redirects=False) as visitor:
+            for unknown_or_known in ("unknown@example.net", "manager"):
+                self.assertEqual(self.login(unknown_or_known, "wrong-test-password", visitor).status_code, 200)
 
         with Session(self.engine) as db:
             rows = db.scalars(select(PlatformLoginEvent).order_by(PlatformLoginEvent.event_id)).all()
@@ -110,7 +116,7 @@ class PlatformLoginLogTests(unittest.TestCase):
 
     def test_email_search_recognizes_an_existing_session_without_inventing_a_login(self):
         # A session established before the login audit existed still has a valid user and version.
-        with patch.object(auth, "record_login_event"):
+        with patch.object(auth, "record_login_event", side_effect=lambda db, *args: db.commit()):
             self.assertEqual(self.login("manager", "test-password").status_code, 303)
 
         params = {"cuenta": " MANAGER@example.org ", "resultado": "no-autorizados"}
@@ -122,7 +128,8 @@ class PlatformLoginLogTests(unittest.TestCase):
 
         with Session(self.engine) as db:
             self.assertEqual(db.scalars(select(PlatformLoginEvent)).all(), [])
-        self.client.post("/logout")
+        token = self.client.get("/home").context["request"].session["logout_csrf_token"]
+        self.assertEqual(self.client.post("/logout", data={"csrf_token": token}).status_code, 303)
         self.assertEqual(self.login("manager", "test-password").status_code, 303)
         with Session(self.engine) as db:
             success = db.scalars(select(PlatformLoginEvent)).one()

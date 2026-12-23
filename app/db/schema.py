@@ -1,6 +1,7 @@
 from app.core.config import settings
 from app.core.platform_permissions import bootstrap_platform_settings_user
 from app.db.session import SessionLocal, engine
+from app.db.browser_session_schema import BROWSER_SESSIONS_SQL
 from app.db.participant_courses_schema import PARTICIPANT_COURSES_SQL
 from app.db.notifications_schema import NOTIFICATIONS_SQL
 from app.db.monthly_attendance_schema import MONTHLY_ATTENDANCE_SQL
@@ -2650,6 +2651,7 @@ def ensure_schema_updates() -> None:
         conn.exec_driver_sql(PLATFORM_SETTINGS_USER_COLUMNS_SQL)
         conn.exec_driver_sql(PLATFORM_SETTINGS_SQL)
         conn.exec_driver_sql(PLATFORM_LOGIN_EVENTS_SQL)
+        conn.exec_driver_sql(BROWSER_SESSIONS_SQL)
         conn.exec_driver_sql(PHASE3_RESIDENTIALS_SQL)
         conn.exec_driver_sql(STAGE1_RESIDENTIAL_ACCESS_SQL)
         conn.exec_driver_sql(PHASE4_VCA_SQL)

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import unittest
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlparse
 
 
@@ -290,10 +291,11 @@ class UserManagementTests(unittest.TestCase):
         self.assertEqual(target.google_sub, "google-subject")
         self.assertEqual(db.commits, 0)
 
-    def test_local_login_disabled_user_is_rejected(self):
+    @patch.object(auth, "local_login_retry_after", return_value=0)
+    def test_local_login_disabled_user_is_rejected(self, _guard):
         target = _user(2, local_login_enabled=False)
         response = auth.login(
-            request=_Request(),
+            request=_Request({"faro_login_csrf_token": "form-token"}), csrf_token="form-token",
             username=target.username,
             password="irrelevant",
             db=_Database(results=[_Result(scalar=target)]),

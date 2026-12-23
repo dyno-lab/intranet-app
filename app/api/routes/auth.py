@@ -41,7 +41,13 @@ from app.core.residential_scope import (
 )
 from app.core.roles import can_read_globally
 from app.core.security import verify_password
-from app.core.session_security import establish_authenticated_session
+from app.core.session_security import (
+    LOGOUT_CSRF_KEY,
+    establish_authenticated_session,
+    prepare_browser_session,
+    revoke_browser_session,
+)
+from app.services.local_login_guard import local_login_retry_after
 from app.models.platform_user_audit import PlatformUserAudit
 from app.models.residential import Residential
 from app.models.user import User
@@ -77,11 +83,15 @@ def _faro_login_csrf_token(request: Request) -> str:
     return token
 
 
-def _validate_faro_login_csrf(request: Request, submitted_token: str) -> None:
-    expected_token = request.session.get(_FARO_LOGIN_CSRF_SESSION_KEY)
+def _validate_login_csrf(
+    request: Request, submitted_token: str, key: str = _FARO_LOGIN_CSRF_SESSION_KEY,
+) -> None:
+    expected_token = request.session.get(key)
     if (
         not isinstance(expected_token, str)
         or not expected_token
+        or not isinstance(submitted_token, str)
+        or not submitted_token.isascii()
         or not secrets.compare_digest(expected_token, submitted_token)
     ):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Solicitud inválida.")
@@ -108,7 +118,7 @@ def _login_context(
         "residentials": residentials or [],
         "active_residential_id": active_residential_id,
         "next_path": next_path,
-        "csrf_token": _faro_login_csrf_token(request) if current_user and can_access_faro else None,
+        "csrf_token": _faro_login_csrf_token(request),
     }
 
 
@@ -147,6 +157,8 @@ def _oauth_error_response(request: Request, status_code: int = 403):
 
 def _oauth_access_denied_response(request: Request):
     clear_google_oauth_session(request.session)
+    # The denied page also offers Google's account selector via POST /logout.
+    request.session.setdefault(LOGOUT_CSRF_KEY, secrets.token_urlsafe(32))
     return templates.TemplateResponse(
         request=request,
         name="portal/access_denied.html",
@@ -199,8 +211,22 @@ def login(
     request: Request,
     username: str = Form(...),
     password: str = Form(...),
+    csrf_token: str = Form(default=""),
     db: Session = Depends(get_db),
 ):
+    _validate_login_csrf(request, csrf_token)
+    username = username.strip()
+    retry_after = local_login_retry_after(
+        db, username, max_failures=settings.LOCAL_LOGIN_MAX_FAILURES,
+        window_seconds=settings.LOCAL_LOGIN_WINDOW_SECONDS,
+    )
+    if retry_after:
+        record_login_event(db, "local", "rate_limited", username)
+        return templates.TemplateResponse(
+            request=request, name="auth/login.html",
+            context=_login_context(request, error="Demasiados intentos. Espera unos minutos antes de volver a intentarlo."),
+            status_code=429, headers={"Retry-After": str(retry_after), "Cache-Control": "no-store"},
+        )
     user = db.execute(
         select(User).where(User.username == username)
     ).scalar_one_or_none()
@@ -216,15 +242,17 @@ def login(
     else:
         outcome = "success"
 
-    record_login_event(db, "local", outcome, username, user.user_id if user else None)
     if outcome != "success":
+        record_login_event(db, "local", outcome, username, user.user_id if user else None)
         return templates.TemplateResponse(
             request=request,
             name="auth/login.html",
             context=_login_context(request, error="Credenciales incorrectas"),
         )
 
-    establish_authenticated_session(request.session, user)
+    browser_token = prepare_browser_session(db, request.session, user.user_id)
+    record_login_event(db, "local", outcome, username, user.user_id)
+    establish_authenticated_session(request.session, user, browser_token)
 
     return RedirectResponse("/home", status_code=303)
 
@@ -237,7 +265,7 @@ def enter_faro(
     csrf_token: str = Form(...),
     db: Session = Depends(get_db),
 ):
-    _validate_faro_login_csrf(request, csrf_token)
+    _validate_login_csrf(request, csrf_token)
     current_user = get_optional_current_user(request, db)
     if current_user is None:
         raise HTTPException(
@@ -435,7 +463,8 @@ async def google_callback(request: Request, db: Session = Depends(get_db)):
             )
 
     try:
-        # The first Google link and the successful access event commit together.
+        # Commit the link, browser session and successful event together.
+        browser_token = prepare_browser_session(db, request.session, user.user_id)
         record("success", normalized_email, user.user_id)
     except IntegrityError:
         db.rollback()
@@ -443,12 +472,21 @@ async def google_callback(request: Request, db: Session = Depends(get_db)):
     if not users_by_sub:
         db.refresh(user)
 
-    establish_authenticated_session(request.session, user)
+    establish_authenticated_session(request.session, user, browser_token)
     return RedirectResponse("/home", status_code=303)
 
 
 @router.post("/logout")
-def logout(request: Request):
+def logout(
+    request: Request,
+    csrf_token: str = Form(default=""),
+    db: Session = Depends(get_db),
+):
+    if "user_id" not in request.session and LOGOUT_CSRF_KEY not in request.session:
+        # A tab left open after timeout no longer has a session to revoke.
+        return RedirectResponse("/home", status_code=303)
+    _validate_login_csrf(request, csrf_token, LOGOUT_CSRF_KEY)
+    revoke_browser_session(db, request.session)
     request.session.clear()
     request.session[_GOOGLE_ACCOUNT_SELECTION_SESSION_KEY] = True
     return RedirectResponse("/home", status_code=303)

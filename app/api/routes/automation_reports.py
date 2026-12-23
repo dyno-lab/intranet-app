@@ -12,8 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
 from app.core.config import settings
-from app.core.platform_permissions import ACCESS_AUTOMATION, user_has_platform_permission
-from app.core.session_security import session_matches_user
+from app.core.platform_permissions import ACCESS_AUTOMATION, get_optional_current_user, user_has_platform_permission
 from app.models.user import User
 from app.models.proposal import Proposal
 from app.models.employee import Employee
@@ -124,29 +123,16 @@ MONTH_NAMES = {
 
 
 def require_automation_token(x_automation_token: str | None = Header(default=None)) -> None:
-    """Optional lightweight guard for local automation/n8n endpoints.
-
-    If AUTOMATION_API_KEY is configured in .env, callers must send the same
-    value in the X-Automation-Token header. When unset, endpoints remain open
-    for local/LAN MVP testing.
-    """
+    """An explicitly supplied machine credential never falls back to a browser account."""
     expected = settings.AUTOMATION_API_KEY
-    if expected and x_automation_token != expected:
+    if (
+        not expected or not expected.strip() or not x_automation_token
+        or not secrets.compare_digest(x_automation_token.encode("utf-8"), expected.encode("utf-8"))
+    ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Token de automatización inválido o ausente.",
         )
-
-
-def _session_user_or_none(request: Request, db: Session) -> User | None:
-    user_id = request.session.get("user_id")
-    if not user_id:
-        return None
-    user = db.get(User, user_id)
-    if not user or not user.is_active or not session_matches_user(request.session, user):
-        request.session.clear()
-        return None
-    return user
 
 
 def require_automation_access(
@@ -154,16 +140,11 @@ def require_automation_access(
     db: Session = Depends(get_db),
     x_automation_token: str | None = Header(default=None),
 ) -> User | None:
-    expected = settings.AUTOMATION_API_KEY
-    if expected and x_automation_token:
-        if secrets.compare_digest(x_automation_token, expected):
-            return
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Token de automatizacion invalido.",
-        )
+    if x_automation_token is not None:
+        require_automation_token(x_automation_token)
+        return None
 
-    session_user = _session_user_or_none(request, db)
+    session_user = get_optional_current_user(request, db)
     if not session_user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

@@ -7,7 +7,7 @@ from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
-from app.core.roles import is_viewer
+from app.core.roles import VALID_USER_ROLES, is_viewer
 from app.core.security import hash_password
 from app.core.session_security import session_matches_user
 from app.models.platform_permission import PlatformPermission
@@ -131,7 +131,11 @@ def user_permission_keys(db: Session, user: User) -> set[str]:
             PlatformPermission.is_active == True,  # noqa: E712
         )
     )
-    return set(db.execute(statement).scalars().all())
+    permissions = set(db.execute(statement).scalars().all())
+    # Faro requires a recognized role. Community validates its own role separately.
+    if user.role not in VALID_USER_ROLES:
+        permissions.discard(ACCESS_FARO)
+    return permissions
 
 
 def user_has_platform_permission(db: Session, user: User, permission_key: str) -> bool:

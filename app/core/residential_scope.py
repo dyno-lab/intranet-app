@@ -48,6 +48,12 @@ def set_active_residential(session, residential: Residential) -> None:
     session[ACTIVE_RESIDENTIAL_NAME_SESSION_KEY] = residential.name
 
 
+def _selected_residential_id(request: Request) -> int | None:
+    # set_active_residential stores integer IDs. Do not coerce booleans or floats to IDs.
+    value = request.session.get(ACTIVE_RESIDENTIAL_SESSION_KEY)
+    return value if type(value) is int and value > 0 else None
+
+
 def resolve_active_residential(
     request: Request,
     db: Session,
@@ -57,12 +63,7 @@ def resolve_active_residential(
     residential_by_id = {residential.residential_id: residential for residential in residentials}
     had_active_residential_context = ACTIVE_RESIDENTIAL_SESSION_KEY in request.session
 
-    try:
-        selected_id = int(request.session.get(ACTIVE_RESIDENTIAL_SESSION_KEY))
-    except (TypeError, ValueError):
-        selected_id = None
-
-    selected = residential_by_id.get(selected_id)
+    selected = residential_by_id.get(_selected_residential_id(request))
     if selected is not None:
         set_active_residential(request.session, selected)
         request.session[AVAILABLE_RESIDENTIAL_COUNT_SESSION_KEY] = len(residentials)
@@ -80,13 +81,14 @@ def resolve_active_residential(
 
 
 def active_record_residential_id(request: Request, user: User) -> int | None:
-    try:
-        residential_id = int(request.session.get(ACTIVE_RESIDENTIAL_SESSION_KEY))
-    except (TypeError, ValueError):
-        residential_id = None
-    if residential_id and residential_id > 0:
-        return residential_id
-    return None
+    residential_id = _selected_residential_id(request)
+    validated_id = getattr(user, "_active_residential_id", None)
+    if validated_id is not None and residential_id != validated_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="El contexto residencial cambió. Vuelva a seleccionar su residencial.",
+        )
+    return residential_id
 
 
 def has_global_residential_access(user: User) -> bool:
@@ -191,8 +193,7 @@ def require_faro_access(
         residential_by_id = {
             residential.residential_id: residential for residential in residentials
         }
-        active_residential_id = active_record_residential_id(request, user)
-        active_residential = residential_by_id.get(active_residential_id)
+        active_residential = residential_by_id.get(_selected_residential_id(request))
         if active_residential is not None:
             set_active_residential(request.session, active_residential)
             request.session[AVAILABLE_RESIDENTIAL_COUNT_SESSION_KEY] = len(residentials) + 1

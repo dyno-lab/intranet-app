@@ -22,15 +22,19 @@ from app import main as app_main  # noqa: E402
 from app.api.routes import auth, automation_reports, platform_settings, portal, residential_context  # noqa: E402
 from app.core.platform_permissions import (  # noqa: E402
     ACCESS_AUTOMATION,
+    ACCESS_COMMUNITY,
     ACCESS_FARO,
     ACCESS_INSTITUTIONAL_REPORTS,
     ACCESS_PORTAL_HOME,
+    user_permission_keys,
 )
 from app.core.residential_scope import (  # noqa: E402
     ACTIVE_RESIDENTIAL_NAME_SESSION_KEY,
     ACTIVE_RESIDENTIAL_SESSION_KEY,
     AVAILABLE_RESIDENTIAL_COUNT_SESSION_KEY,
     require_faro_access,
+    require_record_residential_id,
+    require_write_residential_id,
     resolve_active_residential,
     user_can_read_record,
 )
@@ -673,6 +677,46 @@ class ResidentialAccessTests(unittest.TestCase):
         self.assertEqual(context.exception.status_code, 403)
         self.assertNotIn(ACTIVE_RESIDENTIAL_SESSION_KEY, request.session)
 
+    def test_unknown_faro_role_keeps_independent_community_access_only(self):
+        user = _user(7, role="unknown")
+        db = _Database(results=[_Result(values=[ACCESS_PORTAL_HOME, ACCESS_FARO, ACCESS_COMMUNITY])])
+        self.assertEqual(user_permission_keys(db, user), {ACCESS_PORTAL_HOME, ACCESS_COMMUNITY})
+
+    def test_invalid_residential_context_requires_reselection_for_all_roles(self):
+        for role in ("user", "admin", "supervisor", "viewer"):
+            for invalid in (True, 1.5, "1", 0, None):
+                with self.subTest(role=role, invalid=invalid):
+                    user = _user(7, role=role)
+                    request = _Request({ACTIVE_RESIDENTIAL_SESSION_KEY: invalid})
+                    db = _Database(results=[_Result(values=[_residential(1, "A")])])
+                    with patch("app.core.residential_scope._FARO_PERMISSION_DEPENDENCY", return_value=user):
+                        with self.assertRaises(HTTPException) as rejected:
+                            require_faro_access(request=request, db=db)
+                    self.assertEqual(rejected.exception.status_code, 303)
+                    self.assertTrue(rejected.exception.headers["Location"].startswith("/login?next="))
+                    self.assertNotIn(ACTIVE_RESIDENTIAL_SESSION_KEY, request.session)
+
+    def test_validated_residential_cannot_change_during_the_same_request(self):
+        for role in ("user", "admin", "supervisor"):
+            for changed in (None, 2):
+                with self.subTest(role=role, changed=changed):
+                    user = _user(7, role=role)
+                    request = _Request({ACTIVE_RESIDENTIAL_SESSION_KEY: 1})
+                    assigned = [_residential(1, "A"), _residential(2, "B")]
+                    db = _Database(objects={(Residential, 2): assigned[1]}, results=[_Result(values=assigned)])
+                    with patch("app.core.residential_scope._FARO_PERMISSION_DEPENDENCY", return_value=user):
+                        require_faro_access(request=request, db=db)
+                    if changed is None:
+                        request.session.clear()
+                    else:
+                        request.session[ACTIVE_RESIDENTIAL_SESSION_KEY] = changed
+                    with self.assertRaises(HTTPException) as read_error:
+                        require_record_residential_id(request, user)
+                    self.assertEqual(read_error.exception.status_code, 403)
+                    with self.assertRaises(HTTPException) as write_error:
+                        require_write_residential_id(request, user, db, requested_residential_id=2)
+                    self.assertEqual(write_error.exception.status_code, 403)
+
     def test_role_record_policy(self):
         admin = _user(1, role="admin")
         supervisor = _user(2, role="supervisor")
@@ -865,6 +909,20 @@ class ResidentialAccessTests(unittest.TestCase):
             )
         self.assertEqual(context.exception.status_code, 403)
         self.assertEqual(db.get_calls, [])
+
+    def test_invalid_machine_header_never_uses_a_browser_session(self):
+        for configured, supplied in ((None, "token"), ("", "token"), ("key", ""),
+                                     ("key", "invalid"), ("key", "á")):
+            with self.subTest(configured=configured, supplied=supplied), patch.object(
+                automation_reports.settings, "AUTOMATION_API_KEY", configured
+            ):
+                user = _user(1)
+                db = _Database(objects={(User, 1): user}, results=[_Result(values=[ACCESS_AUTOMATION])])
+                request = _Request({"user_id": 1, "session_version": 1})
+                with self.assertRaises(HTTPException) as denied:
+                    automation_reports.require_automation_access(request, db, supplied)
+                self.assertEqual(denied.exception.status_code, 401)
+                self.assertEqual(db.get_calls, [])
 
     def test_valid_automation_token_remains_a_machine_credential(self):
         request = _Request()

@@ -175,6 +175,7 @@
           <span>Volver a Home</span>
         </a>
         <form method="post" action="/logout" class="mb-0">
+          <input type="hidden" name="csrf_token" value="{{ request.session.get('logout_csrf_token', '') }}">
           <button class="btn btn-outline-secondary btn-sm ui-logout-btn">
             <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
             <span>Cerrar sesión</span>
@@ -297,6 +298,7 @@
         <span>Volver a Home</span>
       </a>
       <form method="post" action="/logout" class="mt-2">
+        <input type="hidden" name="csrf_token" value="{{ request.session.get('logout_csrf_token', '') }}">
         <button class="btn btn-outline-secondary w-100 ui-logout-btn">
           <i class="bi bi-box-arrow-right" aria-hidden="true"></i>
           <span>Cerrar sesión</span>
