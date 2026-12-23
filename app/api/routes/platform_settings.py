@@ -251,6 +251,19 @@ def platform_access_log(
     )
 
 
+@router.get("/access-log/retencion", response_class=HTMLResponse)
+def access_retention_preview(
+    request: Request,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_platform_permission(MANAGE_PLATFORM_SETTINGS)),
+):
+    return templates.TemplateResponse(
+        request=request, name="platform_settings/access_retention.html",
+        context={"preview": platform_login_log.retention_preview(db)},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @router.get("/users/new", response_class=HTMLResponse)
 def platform_new_user(
     request: Request,

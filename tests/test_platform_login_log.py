@@ -1,6 +1,6 @@
 import os
 import unittest
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 from urllib.parse import parse_qs, urlsplit
 
@@ -32,7 +32,7 @@ from app.models.residential import Residential
 from app.models.user import User
 from app.models.user_platform_permission import UserPlatformPermission
 from app.models.user_residential import UserResidential
-from app.services.platform_login_log import access_history, last_success_by_user
+from app.services.platform_login_log import access_history, last_success_by_user, retention_preview
 from tests.test_google_oauth import CONFIGURATION, _claims, _enabled_configuration
 
 
@@ -78,6 +78,50 @@ class PlatformLoginLogTests(unittest.TestCase):
         client = client or self.client
         token = client.get("/login").context["csrf_token"]
         return client.post("/login", data={"username": username, "password": password, "csrf_token": token})
+
+    def test_retention_preview_authorized_and_read_only(self):
+        path = self.log + "/retencion"
+        self.assertEqual(self.client.get(path).status_code, 303)
+        self.assertEqual(self.login("staff", "test-password").status_code, 303)
+        self.assertEqual(self.client.get(path).status_code, 403)
+        self.assertEqual(self.login("manager", "test-password").status_code, 303)
+        self.assertIn(path, self.client.get(self.log).text)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=365)
+        with Session(self.engine) as db:
+            for outcome, method, age, identifier in (
+                ("unknown_account", "google", 1, "old@example.net"),
+                ("invalid_password", "local", 2, "old-name"),
+                ("unverified", "google", 1, None),
+                ("denied_domain", "google", 1, "  "),
+                ("google_pending", "google", 5, None),
+                ("success", "google", 1, "success@example.net"),
+                ("unknown_account", "google", -1, "recent@example.net"),
+            ):
+                db.add(PlatformLoginEvent(outcome=outcome, method=method, identifier=identifier,
+                                          occurred_at=cutoff - timedelta(days=age)))
+            db.commit()
+            def snapshot():
+                return db.execute(select(PlatformLoginEvent.__table__).order_by(PlatformLoginEvent.event_id)).all()
+            before = snapshot()
+            page = self.client.get(path)
+            self.assertEqual(page.status_code, 200)
+            preview = page.context["preview"]
+            self.assertEqual((preview["total"], preview["identified"]), (4, 2))
+            self.assertIn("365 días", page.text)
+            for private in ("old@example.net", "old-name", "success@example.net", "recent@example.net"):
+                self.assertNotIn(private, page.text)
+            self.assertEqual(self.client.post(path).status_code, 405)
+            self.assertEqual(snapshot(), before)
+
+    def test_retention_cutoff_is_strict(self):
+        now = datetime(2026, 2, 5, 18, 15, tzinfo=timezone.utc)
+        with Session(self.engine) as db:
+            self.assertEqual(retention_preview(db, now=now)["total"], 0)
+            for seconds in (0, 1, -1):
+                db.add(PlatformLoginEvent(method="local", outcome="invalid_password", identifier="account",
+                                          occurred_at=now - timedelta(days=365, seconds=seconds)))
+            db.commit()
+            self.assertEqual(retention_preview(db, now=now)["identified"], 1)
 
     def test_login_audit_and_permission_through_platform_routes(self):
         self.assertEqual(self.client.get(self.log).status_code, 303)

@@ -16,11 +16,15 @@ class AccessLogRedactionTests(unittest.TestCase):
         self.enterContext(patch.object(self.logger, "filters", []))
         install_access_log_filter()
 
-    def test_removes_all_query_parameters_before_formatting(self):
+    def test_removes_query_and_numeric_path_segments_before_formatting(self):
         formatter = AccessFormatter(fmt=LOGGING_CONFIG["formatters"]["access"]["fmt"], use_colors=False)
         cases = (
             ("/auth/google/callback?code=fake-code&state=fake-state", "/auth/google/callback", 303),
             ("/ui/search%3F?q=example&next=/home?flag", "/ui/search%3F", 403),
+            ("/ui/new-list/541/history/78?tab=record", "/ui/new-list/{id}/history/{id}", 200),
+            ("/community/participants/817/identity", "/community/participants/{id}/identity", 200),
+            ("/ui/school-grades/154", "/ui/school-grades/{id}", 404),
+            ("/api/v1/reports/2026-Q4", "/api/v1/reports/2026-Q4", 200),
             ("/home", "/home", 200),
         )
         for target, path, status in cases:

@@ -422,7 +422,7 @@ def remove_participant(request: Request, participant_id: int, token: str = Form(
     if participant is None:
         raise HTTPException(404, "Expediente no disponible.")
     try:
-        number = delete_participant(db, participant_id=participant_id, allowed_program_ids=context.visible_program_ids)
+        delete_participant(db, participant_id=participant_id, allowed_program_ids=context.visible_program_ids)
         db.commit()
     except ValueError as exc:
         db.rollback()
@@ -430,7 +430,7 @@ def remove_participant(request: Request, participant_id: int, token: str = Form(
     except IntegrityError:
         db.rollback()
         return _redirect("/community/participants", error="El expediente conserva datos relacionados y no pudo eliminarse.")
-    return _redirect("/community/participants", message=f"Expediente {number} eliminado correctamente.")
+    return _redirect("/community/participants", message="Expediente eliminado correctamente.")
 
 
 @router.post("/participants/{participant_id}/programs")

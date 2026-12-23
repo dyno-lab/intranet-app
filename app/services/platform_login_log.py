@@ -1,6 +1,6 @@
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, insert, or_, select, update
+from sqlalchemy import case, func, insert, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.models.platform_login_event import PlatformLoginEvent
@@ -20,6 +20,7 @@ OUTCOMES = {
     "unverified": "Identidad no comprobada",
 }
 PAGE_SIZE = 50
+NON_REJECTIONS = ("success", "google_pending")
 
 
 def start_google_login_event(db: Session) -> int:
@@ -95,7 +96,7 @@ def access_history(db: Session, *, result: str, account: str, user_id: int | Non
     if result == "exitosos":
         stmt = stmt.where(event.outcome == "success")
     elif result == "denegados":
-        stmt = stmt.where(event.outcome.not_in(("success", "google_pending")))
+        stmt = stmt.where(event.outcome.not_in(NON_REJECTIONS))
     elif result == "sin-respuesta":
         stmt = stmt.where(event.outcome == "google_pending")
     elif result == "no-autorizados":
@@ -106,6 +107,26 @@ def access_history(db: Session, *, result: str, account: str, user_id: int | Non
     page = rows[:PAGE_SIZE]
     next_cursor = page[-1][0].event_id if len(rows) > PAGE_SIZE else None
     return page, next_cursor
+
+
+def retention_preview(db: Session, *, now: datetime | None = None) -> dict:
+    """Aggregate rejected attempts only. No account values leave the database."""
+    cutoff = (now or datetime.now(timezone.utc)) - timedelta(days=365)
+    event = PlatformLoginEvent
+    present = func.nullif(func.ltrim(func.rtrim(event.identifier)), "").is_not(None)
+    counts = db.execute(
+        select(event.outcome, func.count(), func.count(case((present, 1))))
+        .where(event.outcome.not_in(NON_REJECTIONS), event.occurred_at < cutoff)
+        .group_by(event.outcome)
+        .order_by(event.outcome)
+    ).all()
+    return {
+        "cutoff": cutoff,
+        "total": sum(row[1] for row in counts),
+        "identified": sum(row[2] for row in counts),
+        "reasons": [(OUTCOMES.get(reason, "Otro rechazo"), total, identified)
+                    for reason, total, identified in counts],
+    }
 
 
 def puerto_rico_time(value):

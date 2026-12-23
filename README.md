@@ -24,6 +24,12 @@ archive/cleanup-review/ Elementos preservados para revisión antes de borrar
 
 El arranque conserva los permisos guardados. Para crear la primera asignación de configuración en una instalación nueva, inicializar el esquema, establecer temporalmente `PLATFORM_SETTINGS_BOOTSTRAP_EMAIL` en la consola y ejecutar `python -m scripts.bootstrap_platform_settings`. Solicita una contraseña sin mostrarla salvo que ya exista `PLATFORM_SETTINGS_BOOTSTRAP_PASSWORD`. Una cuenta existente conserva su contraseña. Retirar ambas variables al terminar. Administrar los siguientes permisos desde Configuración de plataforma.
 
+## Protección de datos
+
+- Ejecutar `python -m scripts.check_data_protection` en el entorno del servicio. Solo lee metadatos de SQL Server de la conexión actual, el estado de TDE y el último respaldo completo registrado con el nombre de esa base en msdb. Un resultado sin confirmar puede indicar falta de permisos o de registros. No hace falta ampliar los permisos de la aplicación. El comando devuelve 1 si falla la conexión o si detecta una conexión sin cifrado. El código de salida por sí solo no certifica los demás indicadores.
+- La opción `REQUIRE_HTTPS=true` rechaza solicitudes HTTP con 403. Mantenerla desactivada hasta verificar que el servidor reconoce HTTPS y que, si hay un proxy, solo se aceptan encabezados de reenvío del proxy de confianza.
+- En Configuración de plataforma → Bitácora de accesos → Vista previa de retención se cuentan los intentos rechazados anteriores a los últimos 365 días. La consulta es de solo lectura y no muestra usuarios ni correos.
+
 ## Desarrollo
 
 Para una instalación nueva, crea un entorno virtual con `python -m venv .venv`.

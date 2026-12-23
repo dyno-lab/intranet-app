@@ -37,6 +37,7 @@ templates = Jinja2Templates(directory="app/templates")
 
 
 GRADE_OPTIONS = ["EE", "K", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"]
+INVALID_GRADE_MESSAGE = "Las notas deben estar entre 0 y 100."
 GRADE_FIELDS = [
     "spanish_grade",
     "english_grade",
@@ -72,7 +73,7 @@ def _parse_grade_value(value: str | None) -> float | None:
         return None
     number = float(raw)
     if number < 0 or number > 100:
-        raise ValueError("Las notas deben estar entre 0 y 100.")
+        raise ValueError(INVALID_GRADE_MESSAGE)
     return number
 
 
@@ -439,8 +440,8 @@ def edit_school_grade_report_item(
             "elective_3_grade": _parse_grade_value(elective_3_grade),
             "elective_4_grade": _parse_grade_value(elective_4_grade),
         }
-    except ValueError as exc:
-        return RedirectResponse(f"/ui/school-grades/{report_id}?msg=Error: {exc}", status_code=303)
+    except ValueError:
+        return RedirectResponse(f"/ui/school-grades/{report_id}?msg=Error: {INVALID_GRADE_MESSAGE}", status_code=303)
 
     values.update({
         "grade_level": (grade_level or "").strip() or None,

@@ -181,6 +181,24 @@ class DataValidationRoutes(unittest.TestCase):
         self.assertEqual(event.actor_user_id,self.user.user_id)
         self.assertEqual(self.client.post(self.url+'/exam', data=form).status_code,409)
 
+    def test_invalid_grade_redirect_omits_submitted_text(self):
+        from urllib.parse import parse_qs, urlsplit
+        from fastapi import Depends
+        from app.api.routes import school_grades
+        from app.core.residential_scope import require_faro_access
+        self.client.app.include_router(school_grades.router, prefix='/ui/school-grades',
+                                       dependencies=[Depends(require_faro_access)])
+        _, latest = self.source.grade_pair()
+        source = f'/ui/school-grades/{latest.report_id}'
+        for value in ('dato-privado', '125'):
+            with self.subTest(value=value):
+                response = self.client.post(f'{source}/items/{latest.report_item_id}/edit',
+                                            data={'math_grade': value}, follow_redirects=False)
+                self.assertEqual(response.status_code, 303)
+                location = urlsplit(response.headers['location'])
+                self.assertEqual(location.path, source)
+                self.assertEqual(parse_qs(location.query), {'msg': ['Error: Las notas deben estar entre 0 y 100.']})
+
     def test_open_source_from_progress_edit_grade_and_preserve_marks(self):
         from fastapi import Depends
         from app.api.routes import school_grades

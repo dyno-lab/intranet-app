@@ -52,6 +52,7 @@ class Settings(BaseSettings):
     DB_DRIVER: str = "ODBC Driver 18 for SQL Server"
     DB_ENCRYPT: str = "yes"
     DB_TRUST_CERT: str = "no"
+    REQUIRE_HTTPS: bool = False
 
     WKHTMLTOPDF_PATH: str | None = None
     AUTOMATION_API_KEY: OptionalSecret = None

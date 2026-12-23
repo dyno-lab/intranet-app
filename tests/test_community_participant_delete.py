@@ -58,6 +58,8 @@ class CommunityParticipantDeleteTests(unittest.TestCase):
                 response = self.client.post(path, data={'token': token})
                 self.assertEqual(response.status_code, 303)
                 self.assertNotIn('error=', response.headers['location'])
+                self.assertNotIn(number, response.headers['location'])
+                self.assertIn('eliminado correctamente', parse_qs(urlparse(response.headers['location']).query)['msg'][0])
                 with Session(self.engine) as db:
                     self.assertIsNone(db.get(CPParticipant, pid))
                     self.assertIsNone(db.scalar(select(CPParticipantProgram).where(CPParticipantProgram.participant_id == pid)))

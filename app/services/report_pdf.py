@@ -5,16 +5,18 @@ import re
 import shutil
 import subprocess
 import tempfile
+from contextlib import contextmanager
 from io import BytesIO
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 from zipfile import ZIP_DEFLATED, ZipFile
 
 from fastapi import Request
-from jinja2 import Environment
+from jinja2 import Environment, TemplateError
 
 from app.core.config import settings
 
+PDF_RENDER_TIMEOUT_SECONDS = 120
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 STATIC_DIR = PROJECT_ROOT / "app" / "static"
 TEMPLATES_DIR = PROJECT_ROOT / "app" / "templates"
@@ -28,6 +30,17 @@ class PDFBackendUnavailableError(RuntimeError):
 
 class PDFRenderError(RuntimeError):
     pass
+
+
+@contextmanager
+def _safe_pdf_errors():
+    # Several download routes return str(exc) directly to the caller.
+    try:
+        yield
+    except subprocess.TimeoutExpired:
+        raise PDFRenderError("Se agotó el tiempo para generar el PDF.") from None
+    except (OSError, subprocess.SubprocessError, TemplateError, ValueError):
+        raise PDFRenderError("No se pudo generar el PDF.") from None
 
 
 def _resolve_wkhtmltopdf_binary() -> str:
@@ -156,6 +169,7 @@ def _inject_chromium_pdf_readiness(rendered_html: str) -> str:
 
 
 
+@_safe_pdf_errors()
 def render_template_to_pdf_bytes(
     *,
     templates,
@@ -170,30 +184,25 @@ def render_template_to_pdf_bytes(
     prepared_html = _prepare_html_document(rendered_html, request=request)
     wkhtmltopdf_binary = _resolve_wkhtmltopdf_binary()
 
-    with tempfile.NamedTemporaryFile("w", suffix=".html", encoding="utf-8", delete=False) as html_file:
-        html_file.write(prepared_html)
-        html_path = Path(html_file.name)
-
-    try:
-        command = [
-            wkhtmltopdf_binary,
-            "--enable-local-file-access",
-            "--allow", str(STATIC_DIR.resolve()),
-            "--encoding", "utf-8",
-            "--quiet",
-        ]
-        if wkhtmltopdf_args:
-            command.extend(wkhtmltopdf_args)
-        command.extend([str(html_path), "-"])
-        result = subprocess.run(command, capture_output=True, check=False)
-        if result.returncode != 0:
-            stderr = (result.stderr or b"").decode("utf-8", errors="replace").strip()
-            raise PDFRenderError(f"wkhtmltopdf falló al generar el PDF: {stderr or 'sin detalles'}")
-        return result.stdout
-    finally:
-        html_path.unlink(missing_ok=True)
+    command = [
+        wkhtmltopdf_binary,
+        "--enable-local-file-access",
+        "--allow", str(STATIC_DIR.resolve()),
+        "--encoding", "utf-8",
+        "--quiet",
+        *(wkhtmltopdf_args or []),
+        "-", "-",  # Read HTML from stdin and return the PDF on stdout.
+    ]
+    result = subprocess.run(
+        command, input=prepared_html.encode("utf-8"), stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL, check=False, timeout=PDF_RENDER_TIMEOUT_SECONDS,
+    )
+    if result.returncode != 0 or not result.stdout:
+        raise PDFRenderError("wkhtmltopdf no pudo generar el PDF.")
+    return result.stdout
 
 
+@_safe_pdf_errors()
 def render_template_to_chromium_pdf_bytes(
     *,
     templates,
@@ -234,10 +243,12 @@ def render_template_to_chromium_pdf_bytes(
             f"--print-to-pdf={pdf_path}",
             html_path.as_uri(),
         ]
-        result = subprocess.run(command, capture_output=True, check=False)
+        result = subprocess.run(
+            command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            check=False, timeout=PDF_RENDER_TIMEOUT_SECONDS,
+        )
         if result.returncode != 0:
-            stderr = (result.stderr or b"").decode("utf-8", errors="replace").strip()
-            raise PDFRenderError(f"Chromium fallo al generar el PDF: {stderr or 'sin detalles'}")
+            raise PDFRenderError("Chromium no pudo generar el PDF.")
         if not pdf_path.exists() or pdf_path.stat().st_size == 0:
             raise PDFRenderError("Chromium no produjo un PDF valido.")
         return pdf_path.read_bytes()

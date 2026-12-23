@@ -75,8 +75,7 @@ def transfer_submit(participant_id: int, request: Request, destination_id: int =
             return _render(request, db, current_user, participant_id, values=values, preview=preview)
         if mode != "confirm" or not expected_expediente_num:
             raise HTTPException(422, "Revise el traslado antes de confirmarlo.")
-        audit = transfer_participant(db, expected_expediente_num=expected_expediente_num, **arguments)
-        new_number = audit.new_expediente_num
+        transfer_participant(db, expected_expediente_num=expected_expediente_num, **arguments)
         db.commit()
     except HTTPException as exc:
         db.rollback()
@@ -87,4 +86,4 @@ def transfer_submit(participant_id: int, request: Request, destination_id: int =
                        error="La inscripción o numeración cambió. Revise nuevamente el traslado.", status_code=409)
     expediente_url = request.app.url_path_for("participant_expediente", participant_id=participant_id)
     return RedirectResponse(f"{expediente_url}?" + urlencode({
-        "msg": f"Traslado completado. Nuevo expediente: {new_number}. El historial anterior se conserva."}), status_code=303)
+        "msg": "Traslado completado. El historial anterior se conserva."}), status_code=303)

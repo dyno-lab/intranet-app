@@ -29,9 +29,12 @@
               <p>Fechas en hora de Puerto Rico. El historial comienza al activar la bitácora.</p>
             </div>
           </div>
+          <div class="d-flex flex-wrap gap-2">
+          <a class="platform-button platform-button--secondary" href="/platform/settings/access-log/retencion">Vista previa de retención</a>
           {% if not selected_user or selected_user.user_id != current_user_id %}
           <a class="platform-button platform-button--secondary" href="?usuario_id={{ current_user_id }}">Mi historial</a>
           {% endif %}
+          </div>
         </header>
         {% if selected_user %}
         <div class="px-3 pt-3">

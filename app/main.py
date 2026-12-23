@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from fastapi import Depends, FastAPI
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.routes.auth import router as auth_router
 from app.core.access_log import install_access_log_filter
+from app.core.data_privacy import RequireHTTPS, unexpected_error, validation_error
 from app.core.config import require_session_secret, settings
 from app.core.session_security import SessionCacheControl, enforce_browser_session
 from app.api.routes.institutional_reports import router as institutional_reports_router
@@ -77,6 +79,8 @@ import app.models.user_residential  # noqa: F401
 
 install_access_log_filter()
 app = FastAPI(title="Intranet App", dependencies=[Depends(enforce_browser_session)])
+app.add_exception_handler(RequestValidationError, validation_error)
+app.add_exception_handler(Exception, unexpected_error)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 # Session middleware (LOGIN)
@@ -88,6 +92,8 @@ app.add_middleware(
     same_site="lax",
     https_only=True,
 )
+if settings.REQUIRE_HTTPS:
+    app.add_middleware(RequireHTTPS)
 
 # Routers
 faro_dependencies = [Depends(require_faro_access)]

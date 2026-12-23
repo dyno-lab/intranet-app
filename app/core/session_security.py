@@ -114,24 +114,25 @@ def enforce_browser_session(request: Request, db: Session = Depends(get_db)) -> 
 
 
 class SessionCacheControl:
-    """Keep authenticated pages, login forms and OAuth responses out of HTTP caches."""
+    """Protect dynamic responses even when access uses a token instead of a session."""
+
+    PRIVACY_HEADERS = {
+        "Cache-Control": "private, no-store",
+        "X-Content-Type-Options": "nosniff",
+        "Referrer-Policy": "no-referrer",
+    }
 
     def __init__(self, app: ASGIApp):
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        path = scope.get("path", "").rstrip("/")
-        if (scope["type"] != "http" or path.startswith("/static/") or
-                (SESSION_USER_ID_KEY not in scope.get("session", {}) and
-                 path not in {"/login", "/logout", "/auth/google", "/auth/google/callback"})):
+        if scope["type"] != "http" or scope["path"].startswith("/static/"):
             await self.app(scope, receive, send)
             return
 
         async def mark_private(message: Message) -> None:
             if message["type"] == "http.response.start":
-                headers = MutableHeaders(scope=message)
-                if "no-store" not in headers.get("cache-control", "").lower():
-                    headers["Cache-Control"] = "private, no-store"
+                MutableHeaders(scope=message).update(self.PRIVACY_HEADERS)
             await send(message)
 
         await self.app(scope, receive, mark_private)

@@ -58,6 +58,7 @@ class ParticipantTransferRouteTests(unittest.TestCase):
         response = self.client.post(self.url, data={**self.form, "mode": "confirm",
                                     "expected_expediente_num": "FE-2026-B-0002"}, follow_redirects=False)
         self.assertEqual(response.status_code, 303)
+        self.assertNotIn("FE-2026-", response.headers["location"])
         self.assertEqual(f.participant.residential_id, f.b.residential_id)
         detail = self.client.get(response.headers["location"])
         self.assertEqual(detail.status_code, 200)
