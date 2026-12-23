@@ -151,7 +151,10 @@ class BrowserSessionTests(unittest.TestCase):
         from app.main import app
 
         # Do not run the production startup migrations. Only the session and login tables are present.
-        client = TestClient(app, base_url="https://testserver", follow_redirects=False)
+        client = TestClient(
+            app, base_url="https://servicios.csifpr.org", follow_redirects=False,
+            headers={"Sec-Fetch-Site": "same-origin"},
+        )
         self.addCleanup(client.close)
         with patch.dict(app.dependency_overrides, self.app.dependency_overrides):
             result = self.fixture.login("manager", "test-password", client)
@@ -162,5 +165,11 @@ class BrowserSessionTests(unittest.TestCase):
             for flag in ("httponly", "secure", "samesite=lax", "max-age=43200"):
                 self.assertIn(flag, flags)
             self.assertEqual(client.get(self.fixture.log).status_code, 200)
+            with patch.object(app.state.rate_limits, "for_user", return_value=7) as check:
+                limited = client.get("/ui/farogpt/informe")
+                check.assert_called_once_with("GET", "/ui/farogpt/informe", self.active_sessions()[0].user_id)
+                self.assertEqual(limited.status_code, 429)
+                self.assertEqual(limited.headers["Retry-After"], "7")
+                self.assertIn("no-store", limited.headers["Cache-Control"])
             self.now.return_value += 3600
             self.assertEqual(client.get(self.fixture.log).status_code, 303)

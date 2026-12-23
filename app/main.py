@@ -8,7 +8,9 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.routes.auth import router as auth_router
 from app.core.access_log import install_access_log_filter
-from app.core.data_privacy import RequireHTTPS, unexpected_error, validation_error
+from app.core.data_privacy import unexpected_error, validation_error
+from app.core.rate_limits import enforce_user_rate_limit
+from app.core.web_security import add_web_protection
 from app.core.config import require_session_secret, settings
 from app.core.session_security import SessionCacheControl, enforce_browser_session
 from app.api.routes.institutional_reports import router as institutional_reports_router
@@ -78,7 +80,11 @@ import app.models.user_platform_permission  # noqa: F401
 import app.models.user_residential  # noqa: F401
 
 install_access_log_filter()
-app = FastAPI(title="Intranet App", dependencies=[Depends(enforce_browser_session)])
+app = FastAPI(
+    title="Intranet App",
+    openapi_url=None if settings.REQUIRE_HTTPS else "/openapi.json",
+    dependencies=[Depends(enforce_browser_session), Depends(enforce_user_rate_limit)],
+)
 app.add_exception_handler(RequestValidationError, validation_error)
 app.add_exception_handler(Exception, unexpected_error)
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
@@ -92,8 +98,7 @@ app.add_middleware(
     same_site="lax",
     https_only=True,
 )
-if settings.REQUIRE_HTTPS:
-    app.add_middleware(RequireHTTPS)
+add_web_protection(app, settings)
 
 # Routers
 faro_dependencies = [Depends(require_faro_access)]

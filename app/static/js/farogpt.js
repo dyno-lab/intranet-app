@@ -182,6 +182,10 @@
         const error = await response.json().catch(() => ({}));
         throw new Error(typeof error.detail === 'string' ? error.detail : 'No se pudo validar tu acceso. Actualiza la página y revisa tu sesión.');
       }
+      if (response.status === 429) {
+        const wait = Number(response.headers.get('Retry-After')) || 60;
+        throw new Error(`Alcanzaste el límite de consultas. Vuelve a intentarlo en ${wait} s.`);
+      }
       if (response.status === 422) throw new Error('Revisa la pregunta y sus filtros antes de volver a consultar.');
       if (!response.ok) throw new Error('No pude consultar los datos en este momento. Inténtalo nuevamente.');
       return await response.json();

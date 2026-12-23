@@ -24,6 +24,14 @@ archive/cleanup-review/ Elementos preservados para revisión antes de borrar
 
 El arranque conserva los permisos guardados. Para crear la primera asignación de configuración en una instalación nueva, inicializar el esquema, establecer temporalmente `PLATFORM_SETTINGS_BOOTSTRAP_EMAIL` en la consola y ejecutar `python -m scripts.bootstrap_platform_settings`. Solicita una contraseña sin mostrarla salvo que ya exista `PLATFORM_SETTINGS_BOOTSTRAP_PASSWORD`. Una cuenta existente conserva su contraseña. Retirar ambas variables al terminar. Administrar los siguientes permisos desde Configuración de plataforma.
 
+## Acceso web por Caddy
+
+- En pruebas y producción, usar `REQUIRE_HTTPS=true` con el dominio `servicios.csifpr.org`. Uvicorn debe escuchar en `127.0.0.1:8000` con `--proxy-headers --forwarded-allow-ips 127.0.0.1`. Caddy conserva el host y comunica el protocolo y la IP. El acceso HTTP directo devuelve 403. Con HTTPS obligatorio están desactivados `/docs`, `/redoc` y `/openapi.json`.
+- Los formularios y las solicitudes de escritura del navegador se aceptan desde el mismo origen. Se conserva el retorno de Google por GET. Los clientes de automatización pueden consultar el portal por HTTPS con su token actual.
+- Los límites de `.env.example` se calculan por proceso en ventanas móviles de 60 segundos. El inicio local y el inicio de Google tienen cupos independientes por IP. Se mantiene el control de fallos por cuenta. FaroGPT comparte un cupo entre consultas e informes. Los datos del informe institucional y la generación del PDF mensual completo tienen cupos propios por usuario. Al alcanzar un límite, esperar los segundos de `Retry-After` en la respuesta 429.
+- Los contadores se reinician con el servicio. Si se añaden procesos o servidores en paralelo, se necesita un contador compartido para conservar un límite global.
+- `HSTS_MAX_AGE_SECONDS=0` deja la cabecera HSTS desactivada de forma predeterminada. Antes de habilitarla, verificar la confianza en los certificados de ambas PC que comparten el dominio.
+
 ## Protección de datos
 
 - Ejecutar `python -m scripts.check_data_protection` en el entorno del servicio. Solo lee metadatos de SQL Server de la conexión actual, el estado de TDE y el último respaldo completo registrado con el nombre de esa base en msdb. Un resultado sin confirmar puede indicar falta de permisos o de registros. No hace falta ampliar los permisos de la aplicación. El comando devuelve 1 si falla la conexión o si detecta una conexión sin cifrado. El código de salida por sí solo no certifica los demás indicadores.

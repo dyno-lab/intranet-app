@@ -7,6 +7,22 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from app.core.session_security import SessionCacheControl
 
 
+def browser_headers(scope: Scope, *, html: bool = False) -> dict[str, str]:
+    headers = {
+        "X-Content-Type-Options": "nosniff",
+        "X-Frame-Options": "SAMEORIGIN",
+        "Permissions-Policy": "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+    }
+    if html:
+        headers["Content-Security-Policy"] = (
+            "base-uri 'self'; frame-ancestors 'self'; form-action 'self'; object-src 'none'"
+        )
+    max_age = scope.get("faro.hsts_seconds", 0)
+    if max_age and scope.get("scheme") == "https":
+        headers["Strict-Transport-Security"] = f"max-age={max_age}"
+    return headers
+
+
 class RequireHTTPS:
     """The server must already know the scheme from TLS or a trusted proxy."""
 
@@ -44,4 +60,4 @@ async def validation_error(request: Request, exc: RequestValidationError):
 
 async def unexpected_error(request: Request, exc: Exception):
     return JSONResponse({"detail": "No se pudo completar la solicitud."}, status_code=500,
-                        headers=SessionCacheControl.PRIVACY_HEADERS)
+                        headers={**SessionCacheControl.PRIVACY_HEADERS, **browser_headers(request.scope)})

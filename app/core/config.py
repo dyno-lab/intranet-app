@@ -53,6 +53,12 @@ class Settings(BaseSettings):
     DB_ENCRYPT: str = "yes"
     DB_TRUST_CERT: str = "no"
     REQUIRE_HTTPS: bool = False
+    HSTS_MAX_AGE_SECONDS: int = Field(default=0, ge=0, le=31536000)
+    LOGIN_REQUESTS_PER_MINUTE: int = Field(default=60, ge=1, le=600)
+    GOOGLE_REQUESTS_PER_MINUTE: int = Field(default=120, ge=1, le=600)
+    FAROGPT_REQUESTS_PER_MINUTE: int = Field(default=30, ge=1, le=600)
+    INSTITUTIONAL_REQUESTS_PER_MINUTE: int = Field(default=60, ge=1, le=600)
+    MONTHLY_PDF_REQUESTS_PER_MINUTE: int = Field(default=10, ge=1, le=600)
 
     WKHTMLTOPDF_PATH: str | None = None
     AUTOMATION_API_KEY: OptionalSecret = None
