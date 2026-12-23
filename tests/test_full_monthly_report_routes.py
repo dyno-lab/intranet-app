@@ -135,19 +135,17 @@ class FullMonthlyReportRouteTests(unittest.TestCase):
         self.render.assert_not_called()
 
     def test_catalog_shows_complete_report_only_to_admin_and_supervisor(self):
-        from fastapi import Request
         from app.api.routes import reports
 
-        request = Request({"type": "http", "path": "/ui/reports/", "query_string": b"",
-                           "headers": [], "session": {}, "scheme": "http", "server": ("localhost", 80)})
-        for role in ("admin", "supervisor", "user", "viewer"):
-            self.user.role = role
-            with self.subTest(role=role), Session(self.engine) as db, \
-                 patch.object(reports, "_build_current_month_dashboard_cards", return_value={}), \
-                 patch.object(reports.templates, "TemplateResponse", side_effect=lambda name, context: context):
-                context = reports.reports_home(request, db=db, current_user=self.user)
-                html = reports.templates.get_template("ui/reports/index.html").render(context)
-                self.assertEqual('value="completo"' in html, role in ("admin", "supervisor"))
+        self.client.app.include_router(reports.router, prefix="/ui/reports")
+        with patch.object(reports, "_build_current_month_dashboard_cards", return_value={}):
+            for role in ("admin", "supervisor", "user", "viewer"):
+                with self.subTest(role=role):
+                    self.user.role = role
+                    response = self.client.get("/ui/reports/", follow_redirects=False)
+                    self.assertEqual(response.status_code, 200)
+                    self.assertEqual(response.template.name, "ui/reports/index.html")
+                    self.assertEqual('value="completo"' in response.text, role in ("admin", "supervisor"))
 
     def test_preview_and_download_return_one_pdf_and_do_not_cache_it(self):
         for role in ("admin", "supervisor"):

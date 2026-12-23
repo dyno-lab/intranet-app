@@ -226,7 +226,7 @@ class ProposalResidentialScopeTests(unittest.TestCase):
         with patch.object(
             admin_routes.templates,
             "TemplateResponse",
-            side_effect=lambda _name, context: context,
+            side_effect=lambda *, request, name, context: context,
         ):
             scoped_context = admin_routes.admin_proposals(
                 request=_Request(1),
@@ -265,7 +265,7 @@ class ProposalResidentialScopeTests(unittest.TestCase):
         with patch.object(
             admin_routes.templates,
             "TemplateResponse",
-            side_effect=lambda _name, context: context,
+            side_effect=lambda *, request, name, context: context,
         ):
             context = admin_routes.admin_proposal_participants(
                 request=_Request(1),
@@ -309,7 +309,7 @@ class ProposalResidentialScopeTests(unittest.TestCase):
         with patch.object(
             admin_routes.templates,
             "TemplateResponse",
-            side_effect=lambda _name, context: context,
+            side_effect=lambda *, request, name, context: context,
         ):
             context = admin_routes.admin_proposal_participants(
                 request=_Request(),

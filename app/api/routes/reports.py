@@ -467,7 +467,7 @@ def reports_home(
             **dashboard_context,
         }
     )
-    return templates.TemplateResponse("ui/reports/index.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/index.html", context=context)
 
 
 @router.get("/run")
@@ -1246,7 +1246,7 @@ def productivity_report(
         end_date=end_date,
     )
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/productividad.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/productividad.html", context=context)
 
 
 def _build_vca_context(
@@ -1684,7 +1684,7 @@ def adm_report(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_adm_context(db, current_user, proposal_id, month, year, employee_id, authorized_name, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/adm.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/adm.html", context=context)
 
 
 @router.get("/adm/pdf", response_class=HTMLResponse)
@@ -1704,7 +1704,7 @@ def adm_report_pdf(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_adm_context(db, current_user, proposal_id, month, year, employee_id, authorized_name, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/adm_pdf.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/adm_pdf.html", context=context)
 
 
 @router.get("/adm/pdf/download")
@@ -2873,7 +2873,7 @@ def visits_report_pdf(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_visits_context(db, current_user, proposal_id, month, year, employee_id, authorized_name=authorized_name, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/visitas_pdf.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/visitas_pdf.html", context=context)
 
 
 @router.get("/visitas/pdf/download")
@@ -3246,7 +3246,7 @@ def notes_report(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_notes_context(db, current_user, proposal_id, month, year, employee_id, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/notas.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/notas.html", context=context)
 
 
 @router.api_route("/notas/pdf", methods=["GET", "POST"], response_class=HTMLResponse)
@@ -3307,7 +3307,7 @@ def notes_report_pdf(
         "subject_chart_images": [section["image"] for section in subject_chart_sections],
         "subject_chart_sections": subject_chart_sections,
     })
-    return templates.TemplateResponse("ui/reports/notas_pdf.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/notas_pdf.html", context=context)
 
 
 @router.get("/notas/pdf/download")
@@ -3401,7 +3401,7 @@ def pregnancy_summary_report(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_pregnancy_summary_context(db, current_user, proposal_id, month, year, employee_id, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/embarazo.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/embarazo.html", context=context)
 
 
 @router.get("/embarazo/pdf", response_class=HTMLResponse)
@@ -3420,7 +3420,7 @@ def pregnancy_summary_report_pdf(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_pregnancy_summary_context(db, current_user, proposal_id, month, year, employee_id, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/embarazo_pdf.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/embarazo_pdf.html", context=context)
 
 
 @router.get("/embarazo/pdf/download")
@@ -3511,7 +3511,7 @@ def school_dropout_summary_report(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_school_dropout_summary_context(db, current_user, proposal_id, month, year, employee_id, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/desercion_escolar.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/desercion_escolar.html", context=context)
 
 
 @router.get("/desercion-escolar/pdf", response_class=HTMLResponse)
@@ -3530,7 +3530,7 @@ def school_dropout_summary_report_pdf(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_school_dropout_summary_context(db, current_user, proposal_id, month, year, employee_id, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/desercion_escolar_pdf.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/desercion_escolar_pdf.html", context=context)
 
 
 @router.get("/desercion-escolar/pdf/download")
@@ -3622,7 +3622,7 @@ def duplicado_report(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_no_duplicado_context(db, current_user, proposal_id, month, year, employee_id, authorized_name, duplicated=True, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/duplicado.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/duplicado.html", context=context)
 
 
 @router.get("/duplicado/pdf", response_class=HTMLResponse)
@@ -3642,7 +3642,7 @@ def duplicado_report_pdf(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_no_duplicado_context(db, current_user, proposal_id, month, year, employee_id, authorized_name, duplicated=True, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/duplicado_pdf.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/duplicado_pdf.html", context=context)
 
 
 @router.get("/duplicado/pdf/download")
@@ -3721,7 +3721,7 @@ def no_duplicado_report(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_no_duplicado_context(db, current_user, proposal_id, month, year, employee_id, authorized_name, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/no_duplicado.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/no_duplicado.html", context=context)
 
 
 @router.get("/hoja-cotejo", response_class=HTMLResponse)
@@ -3740,7 +3740,7 @@ def hoja_cotejo_report(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_hoja_cotejo_context(db, current_user, proposal_id, month, year, employee_id, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/hoja_cotejo.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/hoja_cotejo.html", context=context)
 
 
 @router.get("/hoja-cotejo/pdf", response_class=HTMLResponse)
@@ -3759,7 +3759,7 @@ def hoja_cotejo_report_pdf(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_hoja_cotejo_context(db, current_user, proposal_id, month, year, employee_id, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/hoja_cotejo_pdf.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/hoja_cotejo_pdf.html", context=context)
 
 
 @router.get("/hoja-cotejo/pdf/download")
@@ -3858,7 +3858,7 @@ def por_programa_report(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_por_programa_context(db, current_user, proposal_id, month, year, employee_id, authorized_name, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/por_programa.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/por_programa.html", context=context)
 
 
 @router.get("/por-programa/pdf", response_class=HTMLResponse)
@@ -3878,7 +3878,7 @@ def por_programa_report_pdf(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_por_programa_context(db, current_user, proposal_id, month, year, employee_id, authorized_name, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/por_programa_pdf.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/por_programa_pdf.html", context=context)
 
 
 @router.get("/por-programa/pdf/download")
@@ -3957,7 +3957,7 @@ def no_duplicado_report_pdf(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_no_duplicado_context(db, current_user, proposal_id, month, year, employee_id, authorized_name, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/no_duplicado_pdf.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/no_duplicado_pdf.html", context=context)
 
 
 @router.get("/no-duplicado/pdf/download")
@@ -4337,7 +4337,7 @@ def vca_report(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_vca_context(db, current_user, proposal_id, month, year, employee_id, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/vca.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/vca.html", context=context)
 
 
 @router.get("/vca/pdf", response_class=HTMLResponse)
@@ -4356,7 +4356,7 @@ def vca_report_pdf(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_vca_context(db, current_user, proposal_id, month, year, employee_id, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/vca_pdf.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/vca_pdf.html", context=context)
 
 
 @router.get("/vca/pdf/download")
@@ -4446,7 +4446,7 @@ def bonafide_report(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_bonafide_context(db, current_user, proposal_id, month, year, employee_id, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/bonafide.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/bonafide.html", context=context)
 
 
 @router.get("/bonafide/pdf", response_class=HTMLResponse)
@@ -4465,7 +4465,7 @@ def bonafide_report_pdf(
     proposal_id = _report_proposal_selection(request, proposal_id)
     context = _build_bonafide_context(db, current_user, proposal_id, month, year, employee_id, period_type=period_type, start_date=start_date, end_date=end_date)
     context.update({"request": request, "current_user": current_user})
-    return templates.TemplateResponse("ui/reports/bonafide_pdf.html", context)
+    return templates.TemplateResponse(request=request, name="ui/reports/bonafide_pdf.html", context=context)
 
 
 @router.get("/bonafide/pdf/download")

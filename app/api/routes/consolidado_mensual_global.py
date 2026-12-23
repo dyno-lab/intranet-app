@@ -209,7 +209,7 @@ def consolidado_mensual_global_index(
         authorized_name=authorized_name,
     )
     context["request"] = request
-    return templates.TemplateResponse("ui/admin/consolidado_mensual_global.html", context)
+    return templates.TemplateResponse(request=request, name="ui/admin/consolidado_mensual_global.html", context=context)
 
 
 @router.post("/consolidado-mensual-global/generar")
@@ -442,4 +442,4 @@ def consolidado_mensual_global_validacion(
     )
     context["request"] = request
     context["validation_rows"] = build_validation_rows(context)
-    return templates.TemplateResponse("ui/admin/consolidado_mensual_global_validacion.html", context)
+    return templates.TemplateResponse(request=request, name="ui/admin/consolidado_mensual_global_validacion.html", context=context)

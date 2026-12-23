@@ -58,8 +58,9 @@ def admin_catalogs(
     ).scalars().all()
 
     return templates.TemplateResponse(
-        "ui/admin/catalogs.html",
-        {
+        request=request,
+        name="ui/admin/catalogs.html",
+        context={
             "request": request,
             "current_user": current_user,
             "catalog_types": catalog_types,

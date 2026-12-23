@@ -925,8 +925,9 @@ def _render_listado_selector(
     session_date_min, session_date_max = _session_date_bounds()
 
     return templates.TemplateResponse(
-        "ui/select_session.html",
-        {
+        request=request,
+        name="ui/select_session.html",
+        context={
             "request": request,
             "sessions": sessions,
             "activity_codes": activity_codes,
@@ -969,8 +970,9 @@ def ui_home(
     current_user: User = Depends(get_current_user),
 ):
     return templates.TemplateResponse(
-        "ui/home.html",
-        {
+        request=request,
+        name="ui/home.html",
+        context={
             "request": request,
             "current_user": current_user,
             "phase2_expediente_enabled": settings.PHASE2_EXPEDIENTE_ENABLED,
@@ -1647,7 +1649,7 @@ def edit_participant_form(
     context.update(_participant_form_catalogs(db))
     context.update(_participant_profile_context(db, participant_id=p.participant_id))
 
-    return templates.TemplateResponse("ui/edit_participant.html", context)
+    return templates.TemplateResponse(request=request, name="ui/edit_participant.html", context=context)
 
 
 def _build_expediente_profile_context(profile_fields: list, profile_values_by_field: dict[int, str]):
@@ -2537,8 +2539,9 @@ def _render_open_session(
     session_date_min, session_date_max = _session_date_bounds()
 
     return templates.TemplateResponse(
-        "ui/listado.html",
-        {
+        request=request,
+        name="ui/listado.html",
+        context={
             "request": request,
             "session": s,
             "activity_code": activity_code,
@@ -2893,8 +2896,9 @@ def open_session(
     session_date_min, session_date_max = _session_date_bounds()
 
     return templates.TemplateResponse(
-        "ui/listado.html",
-        {
+        request=request,
+        name="ui/listado.html",
+        context={
             "request": request,
             "session": s,
             "activity_code": activity_code,

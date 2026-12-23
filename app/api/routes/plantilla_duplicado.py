@@ -186,7 +186,7 @@ def plantilla_duplicado_index(
         end_date=end_date,
     )
     context["request"] = request
-    return templates.TemplateResponse("ui/admin/plantilla_duplicado.html", context)
+    return templates.TemplateResponse(request=request, name="ui/admin/plantilla_duplicado.html", context=context)
 
 
 @router.post("/plantilla-duplicado/generar")

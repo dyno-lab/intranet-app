@@ -266,8 +266,9 @@ def pregnancy_report_detail(
     existing_participant_ids = {row[0].participant_id for row in report_items}
 
     return templates.TemplateResponse(
-        "ui/pregnancy/detail.html",
-        {
+        request=request,
+        name="ui/pregnancy/detail.html",
+        context={
             "request": request,
             "current_user": current_user,
             "report": report,

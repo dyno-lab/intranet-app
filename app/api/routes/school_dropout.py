@@ -268,8 +268,9 @@ def school_dropout_report_detail(
     existing_participant_ids = {row[0].participant_id for row in report_items}
 
     return templates.TemplateResponse(
-        "ui/school_dropout/detail.html",
-        {
+        request=request,
+        name="ui/school_dropout/detail.html",
+        context={
             "request": request,
             "current_user": current_user,
             "report": report,

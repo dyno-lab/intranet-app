@@ -82,21 +82,28 @@ class EmptyQueryScreenTests(unittest.TestCase):
         permission = patch("app.core.residential_scope._FARO_PERMISSION_DEPENDENCY", return_value=self.user)
         permission.start()
         self.addCleanup(permission.stop)
-        # The bundled Starlette dropped the positional TemplateResponse API
-        # used by these existing screens. Adapt that API in the harness while
-        # rendering the real templates; this fix does not change their layout.
-        for module, _ in MODULES:
-            original_response = module.templates.TemplateResponse
-            def render(*args, _original=original_response, **kwargs):
-                if args and isinstance(args[0], str):
-                    name, context = args[:2]
-                    return _original(request=context["request"], name=name, context=context, **kwargs)
-                return _original(*args, **kwargs)
-            renderer = patch.object(module.templates, "TemplateResponse", side_effect=render)
-            renderer.start()
-            self.addCleanup(renderer.stop)
         self.client = TestClient(self.app)
         self.addCleanup(self.client.close)
+
+    def test_faro_home_and_details_render_their_own_templates(self):
+        from app.api.routes import pregnancy, school_dropout
+
+        for module, prefix in ((pregnancy, "/ui/pregnancy"), (school_dropout, "/ui/school-dropout")):
+            self.app.include_router(module.router, prefix=prefix, dependencies=[Depends(require_faro_access)])
+        for path, template in (
+            ("/ui/", "ui/home.html"),
+            ("/ui/listado/1", "ui/listado.html"),
+            ("/ui/new-list/1/edit", "ui/edit_participant.html"),
+            ("/ui/school-dropout/1", "ui/school_dropout/detail.html"),
+            ("/ui/pregnancy/1", "ui/pregnancy/detail.html"),
+            ("/ui/admin/residentials", "ui/admin/residentials.html"),
+            ("/ui/admin/employees", "ui/admin/employees.html"),
+            ("/ui/admin/proposals", "ui/admin/proposals.html"),
+        ):
+            with self.subTest(path=path):
+                response = self.client.get(path, follow_redirects=False)
+                self.assertEqual(response.status_code, 200, response.text[:200])
+                self.assertEqual(response.template.name, template)
 
     def test_administration_blank_proposal_shows_the_normal_screen(self):
         for path in ("activity-codes", "report-templates", "visits", "adm", "vca", "proposal-participants", "report-programs"):
@@ -110,6 +117,17 @@ class EmptyQueryScreenTests(unittest.TestCase):
             with self.subTest(path=path):
                 response = self.client.get(f"/ui/reports/{path}?proposal_id=&month=&year=&employee_id=")
                 self.assertEqual(response.status_code, 200, response.text)
+
+    def test_report_print_previews_render_with_selected_period(self):
+        for path in ("bonafide", "no-duplicado", "duplicado", "visitas", "notas", "embarazo",
+                     "desercion-escolar", "vca", "adm", "por-programa", "hoja-cotejo"):
+            with self.subTest(path=path):
+                response = self.client.get(
+                    f"/ui/reports/{path}/pdf", params={"proposal_id": 1, "month": 7, "year": 2026},
+                    follow_redirects=False,
+                )
+                self.assertEqual(response.status_code, 200, response.text[:200])
+                self.assertTrue(response.template.name.endswith("_pdf.html"))
 
     def test_other_existing_filter_screens_keep_accepting_empty_values(self):
         for path in (

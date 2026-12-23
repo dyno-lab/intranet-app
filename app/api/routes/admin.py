@@ -773,8 +773,9 @@ def admin_residentials(
     ).scalars().all()
 
     return templates.TemplateResponse(
-        "ui/admin/residentials.html",
-        {
+        request=request,
+        name="ui/admin/residentials.html",
+        context={
             "request": request,
             "current_user": current_user,
             "residentials": residentials,
@@ -875,8 +876,9 @@ def admin_visits(
         assigned_activity_ids = {activity.activity_code_id for _, activity in mappings}
 
     return templates.TemplateResponse(
-        "ui/admin/visits.html",
-        {
+        request=request,
+        name="ui/admin/visits.html",
+        context={
             "request": request,
             "current_user": current_user,
             "msg": msg,
@@ -1008,8 +1010,9 @@ def admin_adm(
         activities = sorted(activities, key=lambda activity: activity.code)
 
     return templates.TemplateResponse(
-        "ui/admin/adm.html",
-        {
+        request=request,
+        name="ui/admin/adm.html",
+        context={
             "request": request,
             "current_user": current_user,
             "msg": msg,
@@ -1207,8 +1210,9 @@ def admin_vca(
         activities = sorted(activities, key=lambda activity: activity.code)
 
     return templates.TemplateResponse(
-        "ui/admin/vca.html",
-        {
+        request=request,
+        name="ui/admin/vca.html",
+        context={
             "request": request,
             "current_user": current_user,
             "msg": msg,
@@ -1449,8 +1453,9 @@ def admin_activity_codes(
     selected_proposal = db.get(Proposal, proposal_id) if proposal_id else None
 
     return templates.TemplateResponse(
-        "ui/admin/activity_codes.html",
-        {
+        request=request,
+        name="ui/admin/activity_codes.html",
+        context={
             "request": request,
             "current_user": current_user,
             "codes": codes,
@@ -1725,8 +1730,9 @@ def admin_employees(
     ).scalars().all()
 
     return templates.TemplateResponse(
-        "ui/admin/employees.html",
-        {
+        request=request,
+        name="ui/admin/employees.html",
+        context={
             "request": request,
             "current_user": current_user,
             "employees": employees,
@@ -1863,8 +1869,9 @@ def admin_proposals(
     participant_counts = dict(db.execute(participant_count_stmt).all())
 
     return templates.TemplateResponse(
-        "ui/admin/proposals.html",
-        {
+        request=request,
+        name="ui/admin/proposals.html",
+        context={
             "request": request,
             "current_user": current_user,
             "proposals": proposals,
@@ -2031,8 +2038,9 @@ def admin_proposal_participants(
             })
 
     return templates.TemplateResponse(
-        "ui/admin/proposal_participants.html",
-        {
+        request=request,
+        name="ui/admin/proposal_participants.html",
+        context={
             "request": request,
             "current_user": current_user,
             "msg": msg,
@@ -3447,8 +3455,9 @@ def admin_report_programs(
             setattr(program, "program_populations", enriched_population_rows)
 
     return templates.TemplateResponse(
-        "ui/admin/report_programs.html",
-        {
+        request=request,
+        name="ui/admin/report_programs.html",
+        context={
             "request": request,
             "current_user": current_user,
             "msg": msg,
@@ -4311,8 +4320,9 @@ def admin_report_templates(
         version_assignment_counts[version.report_template_version_id] = version_assignment_counts.get(version.report_template_version_id, 0) + 1
 
     return templates.TemplateResponse(
-        "ui/admin/report_templates.html",
-        {
+        request=request,
+        name="ui/admin/report_templates.html",
+        context={
             "request": request,
             "current_user": current_user,
             "msg": msg,
@@ -4829,8 +4839,9 @@ def admin_report_template_versions_preview_visual(
             ]
 
     return templates.TemplateResponse(
-        "ui/admin/report_template_preview.html",
-        {
+        request=request,
+        name="ui/admin/report_template_preview.html",
+        context={
             "request": request,
             "current_user": current_user,
             "template": template,

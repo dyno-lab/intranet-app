@@ -151,7 +151,7 @@ def hoja_cotejo_index(
     )
     if not proposal_id:
         context = {**base_context(db), "request": request, "current_user": current_user, "msg": None, "selected_month": selected_month, "selected_year": selected_year, "month": selected_month, "year": selected_year, "selected_period_type": period_type, "selected_start_date": start_date or "", "selected_end_date": end_date or "", "selected_proposal_id": None, "selected_residential_id": selected_residential_id, "authorized_name": authorized_name or "", "period_label": "", "program_blocks": [], "totals": {"activities_count": 0, "duplicados": 0, "met": 0, "not_met": 0, "rows": 0}}
-        return templates.TemplateResponse("ui/admin/hoja_cotejo.html", context)
+        return templates.TemplateResponse(request=request, name="ui/admin/hoja_cotejo.html", context=context)
     context = _build_context(
         db,
         current_user,
@@ -165,7 +165,7 @@ def hoja_cotejo_index(
         authorized_name=authorized_name,
     )
     context["request"] = request
-    return templates.TemplateResponse("ui/admin/hoja_cotejo.html", context)
+    return templates.TemplateResponse(request=request, name="ui/admin/hoja_cotejo.html", context=context)
 
 
 @router.post("/hoja-cotejo/generar")
