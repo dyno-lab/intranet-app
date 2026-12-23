@@ -142,7 +142,7 @@ class OperationalReportParticipantSnapshotTests(unittest.TestCase):
                 with patch.object(
                     module.templates,
                     "TemplateResponse",
-                    side_effect=lambda _template, context: context,
+                    side_effect=lambda name, context, *, request=None: context,
                 ):
                     context = detail(
                         report_id=REPORT_ID,

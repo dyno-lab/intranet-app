@@ -349,7 +349,7 @@ def build_full_monthly_pdf(data: dict, supplements: dict) -> bytes:
         for page in PdfReader(BytesIO(payload)).pages:
             writer.add_page(page, excluded_keys=("/Annots", "/AA"))
     for title, page_number in toc_rows:
-        writer.add_outline_item(title, page_number - 1)
+        writer.add_outline_item(title=title, page_number=page_number - 1)
     total_pages = len(writer.pages)
     divider_pages = {page_number for _, page_number in toc_rows}
     # The fixed center sheets must remain exactly as supplied. They still count

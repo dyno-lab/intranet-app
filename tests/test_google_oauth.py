@@ -19,6 +19,7 @@ os.environ.setdefault("DB_PASSWORD", "test-password")
 from app.api.routes import auth, portal  # noqa: E402
 from app.core.config import require_session_secret, settings  # noqa: E402
 from app.core.google_oauth import (  # noqa: E402
+    GOOGLE_DISCOVERY_URL,
     GOOGLE_NONCE_SESSION_KEY,
     GoogleIdentityError,
     GoogleOAuthConfiguration,
@@ -334,6 +335,68 @@ class GoogleOAuthRouteTests(unittest.IsolatedAsyncioTestCase):
             CONFIGURATION.redirect_uri,
             nonce="new-nonce",
         )
+
+    async def test_google_login_with_real_authlib_and_local_oidc_responses(self):
+        """Exercise discovery, state, token exchange, signature and session without live Google."""
+        from time import time
+        from urllib.parse import parse_qs, urlencode, urlsplit
+
+        import httpx
+        from joserfc import jwt
+        from joserfc.jwk import RSAKey
+        from starlette.requests import Request
+
+        key = RSAKey.generate_key(2048, parameters={"kid": "test-key"})
+        session = {}
+        db = _Database([[42], [_user(8, google_sub="google-subject-123")]])
+        provider = "https://provider.test"
+        metadata = {
+            "issuer": "https://accounts.google.com",
+            "authorization_endpoint": provider + "/authorize",
+            "token_endpoint": provider + "/token",
+            "jwks_uri": provider + "/keys",
+            "id_token_signing_alg_values_supported": ["RS256"],
+        }
+
+        def request(path, **query):
+            return Request({"type": "http", "scheme": "https", "method": "GET", "path": path,
+                            "query_string": urlencode(query).encode(), "headers": [], "session": session})
+
+        async def respond(req):
+            if str(req.url) == GOOGLE_DISCOVERY_URL:
+                return httpx.Response(200, json=metadata)
+            if str(req.url) == metadata["jwks_uri"]:
+                return httpx.Response(200, json={"keys": [key.as_dict(private=False)]})
+            if str(req.url) == metadata["token_endpoint"]:
+                self.assertEqual(req.method, "POST")
+                fields = parse_qs(req.content.decode())
+                self.assertEqual(fields["code"], ["test-code"])
+                self.assertEqual(fields["redirect_uri"], [CONFIGURATION.redirect_uri])
+                now = int(time())
+                claims = _claims(iat=now, exp=now + 300, nonce=params["nonce"][0])
+                token = jwt.encode({"alg": "RS256", "kid": "test-key"}, claims, key)
+                return httpx.Response(200, json={"access_token": "test-access", "token_type": "Bearer",
+                                                 "id_token": token})
+            self.fail(f"Unexpected OIDC request to {req.url.host}")
+
+        transport = httpx.MockTransport(respond)
+        with (
+            _enabled_configuration(),
+            patch.object(httpx.AsyncHTTPTransport, "handle_async_request", transport.handle_async_request),
+        ):
+            login = await auth.google_login(request("/auth/google"), db)
+            self.assertIn(login.status_code, (302, 303, 307))
+            params = parse_qs(urlsplit(login.headers["location"]).query)
+            self.assertEqual(params["nonce"], [session[GOOGLE_NONCE_SESSION_KEY]])
+            self.assertIn("openid", params["scope"][0].split())
+            callback = request("/auth/google/callback", state=params["state"][0], code="test-code")
+            response = await auth.google_callback(callback, db)
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(response.headers["location"], "/home")
+        self.assertEqual(session, {"user_id": 8, "session_version": 1})
+        self.assertEqual(db.commits, 2)
+        self.assertEqual(db.added, [])
+        self.assertTrue(db.statements[-1].is_update)
 
     async def test_state_mismatch_from_authlib_is_rejected(self):
         request = _Request({GOOGLE_NONCE_SESSION_KEY: "expected-nonce"})

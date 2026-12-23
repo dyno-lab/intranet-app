@@ -1,6 +1,7 @@
 from copy import deepcopy
 from io import BytesIO
 from types import SimpleNamespace
+import re
 import unittest
 
 from pypdf import PdfReader
@@ -45,12 +46,12 @@ class FullMonthlyReportTablesTests(unittest.TestCase):
             row["por_programa"]["program_sections"] = []
         result = text(tables.duplicated_pdf(data))
         self.assertIn("Residencial 1", result)
-        self.assertIn("Total\n0\n7\n23", result)
+        self.assertRegex(result, r"\bTotal\s+0\s+7\s+23\b")
         self.assertNotIn("Programa 1-A", result)
 
     def test_duplicate_totals_preserve_distinct_meanings(self):
         result = text(tables.duplicated_pdf(fixture()))
-        self.assertIn("Total\n8\n5\n13\n7\n23", result)
+        self.assertRegex(result, r"\bTotal\s+8\s+5\s+13\s+7\s+23\b")
         self.assertIn("una persona puede participar en más de uno", result)
 
     def test_hours_use_existing_grand_total_not_sum_of_rows_or_programs(self):
@@ -68,10 +69,10 @@ class FullMonthlyReportTablesTests(unittest.TestCase):
             {"referral_type": "Interno", "residential_name": "Residencial 2", "agency": "Excluir"},
         ]
         result = text(tables.external_referrals_pdf(data))
-        self.assertIn("Residencial 1\n2\nAgencia A", result)
-        self.assertIn("Residencial 2\n0", result)
-        self.assertIn("Inactivo\n1\nAgencia B", result)
-        self.assertIn("Total Acumulados\n3", result)
+        self.assertRegex(result, r"Residencial 1\s+2\s+Agencia A\b")
+        self.assertRegex(result, r"Residencial 2\s+0\b")
+        self.assertRegex(result, r"Inactivo\s+1\s+Agencia B\b")
+        self.assertRegex(result, r"Total Acumulados\s+3\b")
         self.assertNotIn("Excluir", result)
 
     def test_real_visit_context_uses_code_name_alias_without_duplicate_location(self):
@@ -81,9 +82,9 @@ class FullMonthlyReportTablesTests(unittest.TestCase):
         self.addCleanup(source.doCleanups)
         data = source.build()
         result = text(tables.external_referrals_pdf(data))
-        self.assertIn("Residencial 1\n1\nAgencia", result)
+        self.assertRegex(result, r"Residencial 1\s+1\s+Agencia\b")
         self.assertNotIn("R1 - Residencial 1", result)
-        self.assertEqual(result.count("Residencial 1\n"), 1)
+        self.assertEqual(len(re.findall(r"\bResidencial 1\b", result)), 1)
 
     def test_targets_distinguish_missing_zero_and_program_participation(self):
         data = fixture()
@@ -94,7 +95,7 @@ class FullMonthlyReportTablesTests(unittest.TestCase):
         self.assertIn("Pendiente", first)
         self.assertRegex(first, r"No\s+aplica")
         self.assertIn("40", first)
-        self.assertIn("TOTAL\n8\n5\n13", second)
+        self.assertRegex(second, r"\bTOTAL\s+8\s+5\s+13\b")
         self.assertIn("no representa personas únicas", second)
         self.assertIn("Pendiente: desglose de población", third)
 
@@ -105,7 +106,7 @@ class FullMonthlyReportTablesTests(unittest.TestCase):
         payload = reader(tables.participant_targets_pdf(data, {"targets": {1: 10, 2: 10}}))
         last = "\n".join(line.strip() for line in payload.pages[-1].extract_text().splitlines())
         self.assertNotIn("Pendiente: desglose de población", last)
-        self.assertIn("7\n20\n35%", last)
+        self.assertRegex(last, r"\b7\s+20\s+35%")
 
     def test_continuation_pages_preserve_every_residential_and_repeat_headers(self):
         data = fixture()
@@ -121,7 +122,7 @@ class FullMonthlyReportTablesTests(unittest.TestCase):
                 self.assertEqual(len(result.pages), 2)
                 body = "\n".join(page.extract_text() for page in result.pages)
                 for row in data["residentials"]:
-                    self.assertEqual(body.count(row["residential_name"] + "\n"), 1)
+                    self.assertEqual(len(re.findall(re.escape(row["residential_name"]) + r"\b", body)), 1)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,23 @@
+# Dependencias de Faro y Comunidad. La instalación usa requirements.txt.
+fastapi
+uvicorn[standard]
+sqlalchemy>=2.0
+pyodbc
+python-dotenv
+pydantic-settings
+alembic
+bcrypt>=4.0
+itsdangerous
+jinja2
+python-multipart
+openpyxl
+Authlib==1.10.0
+joserfc>=1.8.0,<2
+httpx==0.28.1
+pypdf>=7.4.2,<8
+reportlab>=4.5.1,<5
+
+# Versiones mínimas para las dependencias de HTTP, imágenes y telemetría.
+certifi>=2026.11.20
+Pillow>=13.0.0,<14
+opentelemetry-api>=1.46.2,<2

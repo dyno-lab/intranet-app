@@ -24,11 +24,37 @@ archive/cleanup-review/ Elementos preservados para revisión antes de borrar
 
 ## Desarrollo
 
+Para una instalación nueva, crea un entorno virtual con `python -m venv .venv`.
+Se verificó la instalación en Windows x64 con Python 3.12 y 3.14.
+En pruebas, usa el entorno del servicio y reinícialo solo si los tres comandos de pip terminan sin errores.
+
 ```powershell
-.\.venv\Scripts\activate
-pip install -r requirements.txt
-uvicorn app.main:app --reload
+.\.venv\Scripts\Activate.ps1
+python -m pip install --require-hashes -r requirements-bootstrap.txt
+python -m pip install --require-hashes -r requirements.txt
+python -m pip check
 ```
+
+Para iniciar en desarrollo, ejecuta `python -m uvicorn app.main:app --reload`.
+Si el navegador predeterminado no genera los PDF, puedes seleccionar Chrome antes de iniciar la aplicación.
+Comprueba la ruta de instalación y que `EDGE_PATH` no tenga prioridad.
+
+```powershell
+$env:CHROME_PATH = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+```
+
+### Actualizar dependencias
+
+Edita `requirements.in` y regenera `requirements.txt` con uv 0.14.0.
+La compilación reutiliza las versiones compatibles del archivo existente. Para actualizar un paquete concreto, añade `--upgrade-package nombre`.
+
+```powershell
+uv pip compile requirements.in --python-version 3.12 --universal --only-binary :all: --emit-build-options --generate-hashes --no-header --output-file requirements.txt
+```
+
+Vuelve a colocar el comentario inicial y `--require-hashes` antes de `--only-binary :all:`.
+Si actualizas pip, usa en `requirements-bootstrap.txt` el SHA-256 del archivo `.whl` oficial de la nueva versión.
+Comprueba la instalación en un entorno limpio y ejecuta `python -m unittest discover -s tests`.
 
 ## Inicio de Comunidad
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import unittest
 from hashlib import sha256
 from io import BytesIO
@@ -8,6 +9,7 @@ from unittest.mock import patch
 
 from PIL import Image
 from pypdf import PdfReader, PdfWriter
+from pypdf.actions import JavaScript
 from pypdf.generic import ArrayObject, DictionaryObject, NameObject, TextStringObject
 from reportlab.pdfgen.canvas import Canvas
 
@@ -66,8 +68,8 @@ class FullMonthlyReportPdfTests(unittest.TestCase):
         self.assertLess(destinations[-1], len(reader.pages))
         toc = "\n".join(page.extract_text() for page in reader.pages[:destinations[0]])
         for item, destination in zip(reader.outline, destinations):
-            self.assertIn(item.title, toc)
-            self.assertIn("\n" + str(destination + 1) + "\n", toc)
+            # pypdf 7 groups adjacent cells. Match each title with its own printed page.
+            self.assertRegex(toc, re.escape(item.title) + rf"\s+{destination + 1}(?!\d)")
             self.assertIn(item.title.split(".")[0] + ".", reader.pages[destination].extract_text())
         self.assertIn("Logros del mes de prueba.", toc)
         self.assertIn("2 participantes certificados", " ".join(toc.split()))
@@ -199,7 +201,7 @@ class FullMonthlyReportPdfTests(unittest.TestCase):
         action = DictionaryObject({NameObject("/S"): NameObject("/JavaScript"), NameObject("/JS"): TextStringObject("app.alert('test')")})
         writer.pages[0][NameObject("/AA")] = DictionaryObject({NameObject("/O"): action})
         writer.pages[0][NameObject("/Annots")] = ArrayObject([DictionaryObject({NameObject("/Type"): NameObject("/Annot"), NameObject("/Subtype"): NameObject("/Link"), NameObject("/A"): action})])
-        writer.add_js("app.alert('document test')")
+        writer.add_open_action(JavaScript("app.alert('document test')"))
         writer.add_attachment("private.txt", b"attachment data")
         payload = BytesIO()
         writer.write(payload)
