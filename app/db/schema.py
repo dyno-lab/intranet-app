@@ -1,6 +1,5 @@
 from app.core.config import settings
-from app.core.platform_permissions import bootstrap_platform_settings_user
-from app.db.session import SessionLocal, engine
+from app.db.session import engine
 from app.db.browser_session_schema import BROWSER_SESSIONS_SQL
 from app.db.participant_courses_schema import PARTICIPANT_COURSES_SQL
 from app.db.notifications_schema import NOTIFICATIONS_SQL
@@ -2072,38 +2071,6 @@ WHEN MATCHED THEN
 WHEN NOT MATCHED BY TARGET THEN
     INSERT ([key], name, description, is_active, sort_order)
     VALUES (source.[key], source.name, source.description, 1, source.sort_order);
-
-DECLARE @PlatformSettingsBootstrapUserId INT;
-DECLARE @ManagePlatformSettingsPermissionId INT;
-
-SELECT TOP (1) @PlatformSettingsBootstrapUserId = user_id
-FROM dbo.users
-WHERE LOWER(LTRIM(RTRIM(ISNULL(email, '')))) = 'cramirez@csifpr.org'
-   OR LOWER(LTRIM(RTRIM(username))) = 'cramirez@csifpr.org'
-ORDER BY
-    CASE
-        WHEN LOWER(LTRIM(RTRIM(ISNULL(email, '')))) = 'cramirez@csifpr.org' THEN 0
-        ELSE 1
-    END,
-    user_id;
-
-SELECT @ManagePlatformSettingsPermissionId = permission_id
-FROM dbo.platform_permissions
-WHERE [key] = 'manage_platform_settings';
-
-MERGE dbo.user_platform_permissions WITH (HOLDLOCK) AS target
-USING (
-    SELECT
-        @PlatformSettingsBootstrapUserId AS user_id,
-        @ManagePlatformSettingsPermissionId AS permission_id
-) AS source
-ON target.user_id = source.user_id
-   AND target.permission_id = source.permission_id
-WHEN NOT MATCHED BY TARGET
-     AND source.user_id IS NOT NULL
-     AND source.permission_id IS NOT NULL THEN
-    INSERT (user_id, permission_id, granted_by_user_id)
-    VALUES (source.user_id, source.permission_id, NULL);
 """
 
 
@@ -2702,16 +2669,3 @@ def ensure_schema_updates() -> None:
 
     with engine.begin() as conn:
         conn.exec_driver_sql(RECORD_RESIDENTIAL_UNIQUENESS_SQL)
-
-    if (
-        settings.PLATFORM_SETTINGS_BOOTSTRAP_EMAIL
-        and settings.PLATFORM_SETTINGS_BOOTSTRAP_EMAIL.strip()
-        and settings.PLATFORM_SETTINGS_BOOTSTRAP_PASSWORD
-    ):
-        with SessionLocal() as db:
-            bootstrap_platform_settings_user(
-                db,
-                email=settings.PLATFORM_SETTINGS_BOOTSTRAP_EMAIL,
-                password=settings.PLATFORM_SETTINGS_BOOTSTRAP_PASSWORD,
-            )
-            db.commit()

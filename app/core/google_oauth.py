@@ -3,8 +3,9 @@ from __future__ import annotations
 import secrets
 import time
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import urlsplit
 
 from authlib.integrations.starlette_client import OAuth
 
@@ -37,7 +38,7 @@ class GoogleDomainDenied(GoogleIdentityError):
 @dataclass(frozen=True)
 class GoogleOAuthConfiguration:
     client_id: str
-    client_secret: str
+    client_secret: str = field(repr=False)
     allowed_domain: str
     redirect_uri: str
 
@@ -49,7 +50,8 @@ def _configured_value(value: str | None) -> str:
 def get_google_oauth_configuration() -> GoogleOAuthConfiguration:
     values = GoogleOAuthConfiguration(
         client_id=_configured_value(settings.GOOGLE_CLIENT_ID),
-        client_secret=_configured_value(settings.GOOGLE_CLIENT_SECRET),
+        client_secret=(settings.GOOGLE_CLIENT_SECRET.get_secret_value().strip()
+                       if settings.GOOGLE_CLIENT_SECRET else ""),
         allowed_domain=_configured_value(settings.GOOGLE_ALLOWED_DOMAIN).lower(),
         redirect_uri=_configured_value(settings.GOOGLE_REDIRECT_URI),
     )
@@ -57,8 +59,18 @@ def get_google_oauth_configuration() -> GoogleOAuthConfiguration:
         raise GoogleOAuthConfigurationError(
             "Google OAuth is enabled but its required configuration is incomplete."
         )
-    if not values.redirect_uri.startswith("https://"):
-        raise GoogleOAuthConfigurationError("Google OAuth redirect URI must use HTTPS.")
+    try:
+        uri = urlsplit(values.redirect_uri)
+        valid = (
+            uri.scheme == "https" and uri.hostname and uri.username is None
+            and uri.port != 0 and not uri.query and not uri.fragment
+            and "\\" not in values.redirect_uri
+            and not any(c.isspace() for c in values.redirect_uri)
+        )
+    except ValueError:
+        valid = False
+    if not valid:
+        raise GoogleOAuthConfigurationError("Google OAuth requires a valid HTTPS callback URL.")
     return values
 
 

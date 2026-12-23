@@ -1,15 +1,25 @@
-from sqlalchemy import create_engine, text
+"""Read-only connection check. Run from the project root with python -m scripts.test_db."""
+from pathlib import Path
+import sys
 
-connection_string = (
-    "mssql+pyodbc://app_user:PasswordFuerte123!"
-    "@localhost\\SQLEXPRESS/IntranetApp"
-    "?driver=ODBC+Driver+18+for+SQL+Server"
-    "&Encrypt=yes&TrustServerCertificate=yes"
-)
+from sqlalchemy.exc import SQLAlchemyError
 
-engine = create_engine(connection_string)
 
-with engine.connect() as conn:
-    result = conn.execute(text("SELECT name FROM sys.databases"))
-    for row in result:
-        print(row)
+def main() -> int:
+    from app.db.session import engine
+
+    try:
+        with engine.connect() as connection:
+            if connection.exec_driver_sql("SELECT 1").scalar_one() != 1:
+                return 1
+    except SQLAlchemyError:
+        print("No se pudo conectar. Verifique el servidor, el certificado y las credenciales.", file=sys.stderr)
+        return 1
+    print("Conexión a SQL Server verificada.")
+    return 0
+
+
+if __name__ == "__main__":
+    if not __package__:
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    sys.exit(main())

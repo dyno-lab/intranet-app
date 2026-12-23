@@ -4,6 +4,19 @@
 .env.*.local
 .env.windows
 .env.*
+*.env
+*.env.bak
+.env-*
+*.key
+*.pfx
+*.p12
+*.pem
+*.bak
+/secrets/
+client_secret*.json
+service-account*.json
+service_account*.json
+credentials.json
 !.env.example
 
 # Databases / local data

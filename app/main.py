@@ -6,6 +6,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 
 from app.api.routes.auth import router as auth_router
+from app.core.access_log import install_access_log_filter
 from app.core.config import require_session_secret, settings
 from app.core.session_security import SessionCacheControl, enforce_browser_session
 from app.api.routes.institutional_reports import router as institutional_reports_router
@@ -74,16 +75,15 @@ import app.models.platform_user_audit  # noqa: F401
 import app.models.user_platform_permission  # noqa: F401
 import app.models.user_residential  # noqa: F401
 
+install_access_log_filter()
 app = FastAPI(title="Intranet App", dependencies=[Depends(enforce_browser_session)])
 app.mount("/static", StaticFiles(directory="app/static"), name="static")
 
 # Session middleware (LOGIN)
-SESSION_SECRET = require_session_secret()
-
 app.add_middleware(SessionCacheControl)
 app.add_middleware(
     SessionMiddleware,
-    secret_key=SESSION_SECRET,
+    secret_key=require_session_secret(),
     max_age=settings.SESSION_MAX_HOURS * 3600,
     same_site="lax",
     https_only=True,

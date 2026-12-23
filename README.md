@@ -18,9 +18,11 @@ archive/cleanup-review/ Elementos preservados para revisión antes de borrar
 
 ## Configuración local
 
-1. Copiar `.env.example` a `.env`.
-2. Completar los valores locales y secretos en `.env`.
-3. No commitear tokens, contraseñas ni valores reales del `.env`.
+1. Conservar el `.env` existente. Para instalaciones nuevas, copiar `.env.example` y completar SQL Server y `SESSION_SECRET` con una clave aleatoria propia (mínimo 32 caracteres). No guardar valores reales en Git.
+2. Para separar la configuración del repositorio, establecer la variable de Windows `FARO_ENV_FILE` con la ruta absoluta de un archivo protegido. El proceso usa ese archivo en lugar del `.env` del proyecto. Las variables del proceso tienen prioridad. Dar acceso al archivo solo a la cuenta del servicio y a sus administradores.
+3. Con el entorno virtual activo, ejecutar `python -m scripts.test_db` para comprobar la conexión sin listar bases de datos. Los valores predeterminados son `DB_ENCRYPT=yes` y `DB_TRUST_CERT=no`. Si la instancia utiliza una CA interna, comprobar la cadena de confianza y el nombre del servidor antes de desplegar. Se respetan los valores explícitos existentes.
+
+El arranque conserva los permisos guardados. Para crear la primera asignación de configuración en una instalación nueva, inicializar el esquema, establecer temporalmente `PLATFORM_SETTINGS_BOOTSTRAP_EMAIL` en la consola y ejecutar `python -m scripts.bootstrap_platform_settings`. Solicita una contraseña sin mostrarla salvo que ya exista `PLATFORM_SETTINGS_BOOTSTRAP_PASSWORD`. Una cuenta existente conserva su contraseña. Retirar ambas variables al terminar. Administrar los siguientes permisos desde Configuración de plataforma.
 
 ## Desarrollo
 

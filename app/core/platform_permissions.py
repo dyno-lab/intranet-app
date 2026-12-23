@@ -3,11 +3,11 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from fastapi import Depends, HTTPException, Request, status
-from sqlalchemy import case, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
-from app.core.roles import VALID_USER_ROLES, is_viewer
+from app.core.roles import ADMIN_ROLE, VALID_USER_ROLES, is_viewer
 from app.core.security import hash_password
 from app.core.session_security import session_matches_user
 from app.models.platform_permission import PlatformPermission
@@ -38,25 +38,23 @@ def bootstrap_platform_settings_user(
     email: str | None,
     password: str | None,
 ) -> User | None:
-    """Create or update the optional local Settings bootstrap user."""
+    """Create the first settings admin or use an active admin with the same email."""
     normalized_email = (email or "").strip().lower()
-    if not normalized_email or not password:
+    if not normalized_email or not password or not password.strip():
         return None
 
     email_matches = func.lower(func.ltrim(func.rtrim(User.email))) == normalized_email
     username_matches = func.lower(func.ltrim(func.rtrim(User.username))) == normalized_email
     user = db.execute(
-        select(User)
-        .where(or_(email_matches, username_matches))
-        .order_by(case((email_matches, 0), else_=1), User.user_id)
-    ).scalars().first()
+        select(User).where(or_(email_matches, username_matches))
+    ).scalar_one_or_none()
 
     if user is None:
         user = User(
             username=normalized_email,
             email=normalized_email,
             password_hash=hash_password(password),
-            role="admin",
+            role=ADMIN_ROLE,
             is_active=True,
             local_login_enabled=True,
             session_version=1,
@@ -64,11 +62,11 @@ def bootstrap_platform_settings_user(
         )
         db.add(user)
         db.flush()
-    else:
-        if not (user.email or "").strip():
-            user.email = normalized_email
-        if not (user.role or "").strip():
-            user.role = "admin"
+    elif (
+        not user.is_active or user.role != ADMIN_ROLE
+        or (user.email or "").strip().lower() != normalized_email
+    ):
+        return None
 
     permission = db.execute(
         select(PlatformPermission).where(

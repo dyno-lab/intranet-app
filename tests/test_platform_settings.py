@@ -204,7 +204,8 @@ class PlatformSettingsTests(unittest.TestCase):
         self.assertIn("WHERE email IS NOT NULL", PLATFORM_SETTINGS_SQL)
         self.assertIn("CREATE UNIQUE INDEX UX_users_google_sub", PLATFORM_SETTINGS_SQL)
         self.assertIn("MERGE dbo.platform_permissions WITH (HOLDLOCK)", PLATFORM_SETTINGS_SQL)
-        self.assertIn("MERGE dbo.user_platform_permissions WITH (HOLDLOCK)", PLATFORM_SETTINGS_SQL)
+        self.assertNotIn("MERGE dbo.user_platform_permissions", PLATFORM_SETTINGS_SQL)
+        self.assertNotIn("@PlatformSettingsBootstrapUserId", PLATFORM_SETTINGS_SQL)
         for permission_key in (
             MANAGE_PLATFORM_SETTINGS,
             ACCESS_PORTAL_HOME,
@@ -214,7 +215,7 @@ class PlatformSettingsTests(unittest.TestCase):
             "access_new_programs",
         ):
             self.assertIn(permission_key, PLATFORM_SETTINGS_SQL)
-        self.assertIn("cramirez@csifpr.org", PLATFORM_SETTINGS_SQL)
+        self.assertNotIn("@csifpr.org", PLATFORM_SETTINGS_SQL)
         self.assertNotIn("PLATFORM_SETTINGS_BOOTSTRAP_PASSWORD", PLATFORM_SETTINGS_SQL)
         self.assertNotIn("INSERT INTO dbo.users", PLATFORM_SETTINGS_SQL)
         self.assertIn("CREATE TABLE dbo.user_residentials", STAGE1_RESIDENTIAL_ACCESS_SQL)
@@ -231,10 +232,12 @@ class PlatformSettingsTests(unittest.TestCase):
 
         with (
             patch.object(db_schema, "engine", mocked_engine),
-            patch.object(db_schema.settings, "PLATFORM_SETTINGS_BOOTSTRAP_EMAIL", None),
-            patch.object(db_schema.settings, "PLATFORM_SETTINGS_BOOTSTRAP_PASSWORD", None),
+            patch.object(db_schema.settings, "PLATFORM_SETTINGS_BOOTSTRAP_EMAIL", "seed@example.org"),
+            patch.object(db_schema.settings, "PLATFORM_SETTINGS_BOOTSTRAP_PASSWORD", "disabled-test-secret"),
+            patch.object(db_schema, "SessionLocal", create=True) as bootstrap_session,
         ):
             db_schema.ensure_schema_updates()
+        bootstrap_session.assert_not_called()
 
         executed_batches = [
             call.args[0]
@@ -328,6 +331,7 @@ class PlatformSettingsTests(unittest.TestCase):
             ("bootstrap@example.org", None),
             (None, "temporary-secret"),
             ("   ", "temporary-secret"),
+            ("bootstrap@example.org", "   "),
         ):
             with self.subTest(email=email, has_password=password is not None):
                 db = _Database()
@@ -399,14 +403,28 @@ class PlatformSettingsTests(unittest.TestCase):
         self.assertEqual(home_response.status_code, 200)
         self.assertIn("program-hub-settings-button", _body(home_response))
 
+    def test_bootstrap_does_not_promote_or_reassign_existing_identities(self):
+        email = "bootstrap@example.org"
+        for active, role, registered in (
+            (False, "admin", email), (True, "", None), (True, "viewer", email),
+            (True, "user", email), (True, "admin", "different@example.org"),
+        ):
+            with self.subTest(active=active, role=role, registered=registered):
+                user = _user(7, email, email=registered, role=role, is_active=active)
+                db = _Database(results=[_Result(scalar=user)])
+                result = bootstrap_platform_settings_user(db, email=email, password="temporary-test-only")
+                self.assertIsNone(result)
+                self.assertEqual(db.added, [])
+                self.assertEqual((user.role, user.email, user.is_active), (role, registered, active))
+
     def test_bootstrap_existing_user_preserves_password_and_does_not_duplicate(self):
         original_hash = "existing-password-hash"
         user = _user(
             7,
             "bootstrap.user@example.org",
-            email=None,
-            role="",
-            is_active=False,
+            email="bootstrap.user@example.org",
+            role="admin",
+            is_active=True,
             password_hash=original_hash,
         )
         permission = _permission(1, MANAGE_PLATFORM_SETTINGS)
@@ -443,7 +461,7 @@ class PlatformSettingsTests(unittest.TestCase):
         self.assertIs(second_result, user)
         self.assertEqual(user.email, "bootstrap.user@example.org")
         self.assertEqual(user.role, "admin")
-        self.assertFalse(user.is_active)
+        self.assertTrue(user.is_active)
         self.assertEqual(user.password_hash, original_hash)
         self.assertEqual(len(added_after_first_run), 1)
         self.assertIsInstance(added_after_first_run[0], UserPlatformPermission)

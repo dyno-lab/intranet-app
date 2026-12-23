@@ -124,7 +124,8 @@ MONTH_NAMES = {
 
 def require_automation_token(x_automation_token: str | None = Header(default=None)) -> None:
     """An explicitly supplied machine credential never falls back to a browser account."""
-    expected = settings.AUTOMATION_API_KEY
+    key = settings.AUTOMATION_API_KEY
+    expected = key.get_secret_value() if key else None
     if (
         not expected or not expected.strip() or not x_automation_token
         or not secrets.compare_digest(x_automation_token.encode("utf-8"), expected.encode("utf-8"))
