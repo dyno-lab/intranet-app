@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Bitácora de seguridad | Configuración de plataforma</title>
+  <link href="{{ request.url_for('static', path='css/ui-modern.css') }}" rel="stylesheet">
+  <link href="{{ request.url_for('static', path='css/platform-security-log.css') }}" rel="stylesheet">
+</head>
+<body class="platform-settings-body">
+<div class="platform-settings security-log">
+  <header class="platform-settings__header">
+    <div class="platform-settings__shell platform-settings__header-content">
+      <div>
+        <span class="platform-settings__eyebrow">Configuración de plataforma</span>
+        <h1>Bitácora de seguridad</h1>
+        <p>Consulta los accesos denegados, los bloqueos y los límites de uso por área.</p>
+      </div>
+      <a class="platform-settings__back" href="/platform/settings">Volver a usuarios</a>
+    </div>
+  </header>
+  <main class="platform-settings__main">
+    <div class="platform-settings__shell">
+      <section class="platform-users-panel" aria-labelledby="security-title">
+        <header class="platform-users-toolbar">
+          <div class="platform-users-title-group">
+            <div>
+              <h2 id="security-title">Eventos de seguridad</h2>
+              <p>Hora de Puerto Rico. Los eventos pueden tardar unos segundos en aparecer.</p>
+            </div>
+          </div>
+          <a class="platform-button platform-button--secondary" href="/platform/settings/access-log">Bitácora de accesos</a>
+        </header>
+
+        <form class="security-filters" method="get" action="/platform/settings/security-log">
+          {% for key, label, options, selected in [
+            ('tipo', 'Tipo de evento', categories, selected_type),
+            ('area', 'Área', areas, selected_area),
+            ('periodo', 'Período', periods, selected_period)
+          ] %}
+          <label for="{{ key }}">{{ label }}
+            <select id="{{ key }}" name="{{ key }}">
+              {% if key != 'periodo' %}
+              <option value=""{% if not selected %} selected{% endif %}>{{ 'Todos los tipos' if key == 'tipo' else 'Todas las áreas' }}</option>
+              {% endif %}
+              {% for value, title in options.items() %}
+              <option value="{{ value }}"{% if selected == value %} selected{% endif %}>{{ title }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          {% endfor %}
+          <button class="platform-button platform-button--primary" type="submit">Aplicar filtros</button>
+          <a class="platform-button platform-button--secondary" href="/platform/settings/security-log">Restablecer</a>
+        </form>
+
+        {% if log_incomplete %}
+        <p class="security-notice" role="status">Se interrumpió el registro de eventos. Los totales podrían estar incompletos.</p>
+        {% endif %}
+        <dl class="security-totals" aria-label="Totales con los filtros aplicados">
+          {% for key, label in [('denied', 'Accesos denegados'), ('blocked', 'Bloqueos'), ('limited', 'Límites de uso')] %}
+          <div class="security-{{ key }}">
+            <dt>{{ label }}</dt>
+            <dd>{{ totals[key] }}</dd>
+          </div>
+          {% endfor %}
+        </dl>
+
+        <div class="platform-users-table-wrap">
+          <table class="platform-users-table" aria-labelledby="security-title">
+            <caption>Cada fila agrupa eventos iguales del mismo minuto. Los totales incluyen cada intento. El acceso local puede devolver HTTP 200 al mostrar de nuevo el formulario tras un rechazo.</caption>
+            <thead>
+              <tr>
+                <th scope="col">Último evento</th>
+                <th scope="col">Tipo y motivo</th>
+                <th scope="col">Área</th>
+                <th scope="col">Usuario</th>
+                <th scope="col">HTTP</th>
+                <th scope="col">Cantidad</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in rows %}
+              <tr>
+                <td data-label="Último evento">{{ row.occurred_at|access_time }}</td>
+                <td data-label="Tipo y motivo">
+                  <span class="security-category security-{{ row.category }}">{{ categories[row.category] }}</span>
+                  <span>{{ row.reason }}</span>
+                </td>
+                <td data-label="Área">{{ row.area }}</td>
+                <td data-label="Usuario">{{ row.username or 'Sin sesión identificada' }}</td>
+                <td data-label="HTTP">{{ row.status_code }}</td>
+                <td data-label="Cantidad"><strong>{{ row.count }}</strong></td>
+              </tr>
+              {% else %}
+              <tr><td colspan="6" class="platform-users-empty">No hay eventos de seguridad con estos filtros.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if first_query or next_query %}
+        <nav class="platform-users-footer" aria-label="Páginas de la bitácora">
+          {% if first_query %}<a href="?{{ first_query }}">Más recientes</a>{% endif %}
+          {% if next_query %}<a href="?{{ next_query }}" rel="next">Ver anteriores</a>{% endif %}
+        </nav>
+        {% endif %}
+      </section>
+    </div>
+  </main>
+</div>
+</body>
+</html>

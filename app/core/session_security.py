@@ -14,6 +14,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.deps import get_db
 from app.core.config import settings
+from app.core.security_audit import mark_request
 from app.models.browser_session import BrowserSession
 from app.models.user import User
 
@@ -111,6 +112,8 @@ def enforce_browser_session(request: Request, db: Session = Depends(get_db)) -> 
         db.commit()
     if found is None:
         session.clear()
+    else:
+        mark_request(request, verified_user_id=user_id)
 
 
 class SessionCacheControl:

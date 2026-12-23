@@ -41,6 +41,7 @@ from app.core.residential_scope import (
 )
 from app.core.roles import can_read_globally
 from app.core.security import verify_password
+from app.core.security_audit import mark_request
 from app.core.session_security import (
     LOGOUT_CSRF_KEY,
     establish_authenticated_session,
@@ -94,6 +95,7 @@ def _validate_login_csrf(
         or not submitted_token.isascii()
         or not secrets.compare_digest(expected_token, submitted_token)
     ):
+        mark_request(request, reason="login_csrf")
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Solicitud inválida.")
 
 
@@ -143,6 +145,8 @@ def _authenticated_login_context(
 
 
 def _oauth_error_response(request: Request, status_code: int = 403):
+    if status_code in (400, 403):
+        mark_request(request, reason="google_failed")
     clear_google_oauth_session(request.session)
     return templates.TemplateResponse(
         request=request,
@@ -156,6 +160,7 @@ def _oauth_error_response(request: Request, status_code: int = 403):
 
 
 def _oauth_access_denied_response(request: Request):
+    mark_request(request, reason="google_failed")
     clear_google_oauth_session(request.session)
     # The denied page also offers Google's account selector via POST /logout.
     request.session.setdefault(LOGOUT_CSRF_KEY, secrets.token_urlsafe(32))
@@ -222,6 +227,7 @@ def login(
     )
     if retry_after:
         record_login_event(db, "local", "rate_limited", username)
+        mark_request(request, reason="account_limit")
         return templates.TemplateResponse(
             request=request, name="auth/login.html",
             context=_login_context(request, error="Demasiados intentos. Espera unos minutos antes de volver a intentarlo."),
@@ -244,6 +250,7 @@ def login(
 
     if outcome != "success":
         record_login_event(db, "local", outcome, username, user.user_id if user else None)
+        mark_request(request, reason="login_failed")
         return templates.TemplateResponse(
             request=request,
             name="auth/login.html",

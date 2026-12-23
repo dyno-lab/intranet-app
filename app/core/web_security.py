@@ -70,10 +70,12 @@ class RequestGuard:
         method = scope["method"]
         preflight = method == "OPTIONS" and "access-control-request-method" in headers
         if host is None:
+            scope["faro.security_reason"] = "host"
             response = JSONResponse({"detail": "Dominio no permitido."}, status_code=400)
         elif (method not in {"GET", "HEAD", "OPTIONS"} or preflight) and not _same_origin(
             headers, scope["scheme"], host
         ):
+            scope["faro.security_reason"] = "origin"
             response = JSONResponse({"detail": "Origen no permitido."}, status_code=403)
         else:
             # Use the client resolved by Uvicorn, never a caller-provided header.
@@ -82,6 +84,7 @@ class RequestGuard:
             if not retry:
                 await self.app(scope, receive, send)
                 return
+            scope["faro.security_reason"] = "ip_limit"
             response = JSONResponse({"detail": LIMIT_MESSAGE}, status_code=429,
                                     headers={"Retry-After": str(retry)})
         response.headers.update(SessionCacheControl.PRIVACY_HEADERS)

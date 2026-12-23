@@ -55,6 +55,8 @@ from app.api.routes.attendance import router as attendance_router
 from app.api.routes.employees import router as employees_router
 from app.api.routes.activity_codes import router as activity_codes_router
 from app.db.schema import ensure_schema_updates
+from app.db.session import SessionLocal
+from app.services.platform_security_log import install_security_log
 from app.core.platform_permissions import (
     ACCESS_INSTITUTIONAL_REPORTS,
     require_platform_permission,
@@ -156,6 +158,10 @@ app.include_router(activity_codes_router, prefix="/api/activity-codes", tags=["a
 @app.on_event("startup")
 def startup_schema_updates():
     ensure_schema_updates()
+
+
+# Audit the outermost HTTP decision and start the writer after schema updates.
+install_security_log(app, SessionLocal)
 
 
 @app.get("/")

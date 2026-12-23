@@ -20,7 +20,7 @@ from app.core.platform_permissions import (
     require_platform_permission,
     user_has_platform_permission,
 )
-from app.core.roles import VALID_USER_ROLES
+from app.core.roles import ADMIN_ROLE, VALID_USER_ROLES
 from app.core.security import hash_password
 from app.core.session_security import SESSION_VERSION_KEY
 from app.helpers.query_filters import OptionalQueryInt
@@ -30,7 +30,7 @@ from app.models.residential import Residential
 from app.models.user import User
 from app.models.user_platform_permission import UserPlatformPermission
 from app.models.user_residential import UserResidential
-from app.services import platform_login_log
+from app.services import platform_login_log, platform_security_log
 
 
 router = APIRouter(prefix="/platform/settings", tags=["platform-settings"])
@@ -195,6 +195,7 @@ def platform_settings_index(
             "permissions": permissions,
             "users": users,
             "last_logins": platform_login_log.last_success_by_user(db),
+            "can_view_security": current_user.role == ADMIN_ROLE,
             "permissions_by_user": permissions_by_user,
             "residentials": residentials,
             "residentials_by_id": residentials_by_id,
@@ -243,11 +244,35 @@ def platform_access_log(
         headers={"Cache-Control": "no-store"},
         context={
             "request": request, "rows": rows, "labels": platform_login_log.OUTCOMES,
+            "can_view_security": current_user.role == ADMIN_ROLE,
             "result": resultado, "account": cuenta, "user_id": usuario_id,
             "selected_user": selected_user, "last_login": last_login, "current_user_id": current_user.user_id,
             "next_query": urlencode({**filters, "antes": cursor}) if cursor else None,
             "first_query": urlencode(filters) if antes is not None else None,
         },
+    )
+
+
+@router.get("/security-log", response_class=HTMLResponse)
+def platform_security_history(
+    request: Request,
+    tipo: str = "",
+    area: str = "",
+    periodo: str = "7",
+    antes: OptionalQueryInt = None,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(require_platform_permission(MANAGE_PLATFORM_SETTINGS)),
+):
+    if current_user.role != ADMIN_ROLE:
+        raise HTTPException(status_code=403, detail="Acceso denegado.")
+    context = platform_security_log.history(
+        db, category=tipo, area=area, period=periodo or "7", before=antes,
+    )
+    log = getattr(request.app.state, "security_log", None)
+    return templates.TemplateResponse(
+        request=request, name="platform_settings/security_log.html",
+        context={**context, "log_incomplete": log is None or log.incomplete},
+        headers={"Cache-Control": "private, no-store"},
     )
 
 

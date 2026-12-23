@@ -48,8 +48,11 @@
               <p><strong>{{ users|length }}</strong> registrados <span aria-hidden="true">•</span> <span class="platform-users-active-count">{{ active_user_count }} activos</span></p>
             </div>
           </div>
-          <div class="platform-users-toolbar__actions">
+          <div class="platform-users-toolbar__actions flex-wrap">
             <a class="platform-button platform-button--secondary" href="/platform/settings/access-log"><i class="bi bi-clock-history" aria-hidden="true"></i> Bitácora de accesos</a>
+            {% if can_view_security %}
+            <a class="platform-button platform-button--secondary" href="/platform/settings/security-log"><i class="bi bi-shield-check" aria-hidden="true"></i> Bitácora de seguridad</a>
+            {% endif %}
             <a class="platform-button platform-button--secondary" href="/platform/settings"><i class="bi bi-arrow-clockwise"></i> Actualizar</a>
             {% if current_user.role == 'admin' %}
             <a class="platform-button platform-button--primary" href="/platform/settings/users/new"><i class="bi bi-plus-lg"></i> Nuevo usuario</a>

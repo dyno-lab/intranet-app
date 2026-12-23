@@ -8,6 +8,7 @@ from typing import Callable
 from fastapi import HTTPException, Request
 
 from app.core.config import Settings
+from app.core.security_audit import mark_request
 from app.core.session_security import SESSION_USER_ID_KEY
 
 
@@ -74,4 +75,5 @@ async def enforce_user_rate_limit(request: Request) -> None:
     limits = request.app.state.rate_limits
     retry = limits.for_user(request.method, request.scope["path"], user_id)
     if retry:
+        mark_request(request, reason="user_limit")
         raise HTTPException(429, LIMIT_MESSAGE, headers={"Retry-After": str(retry)})

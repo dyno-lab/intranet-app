@@ -32,6 +32,14 @@ El arranque conserva los permisos guardados. Para crear la primera asignación d
 - Los contadores se reinician con el servicio. Si se añaden procesos o servidores en paralelo, se necesita un contador compartido para conservar un límite global.
 - `HSTS_MAX_AGE_SECONDS=0` deja la cabecera HSTS desactivada de forma predeterminada. Antes de habilitarla, verificar la confianza en los certificados de ambas PC que comparten el dominio.
 
+## Bitácora de seguridad
+
+En Configuración de plataforma → Bitácora de seguridad (`/platform/settings/security-log`), se requieren el rol `admin` y el permiso activo `manage_platform_settings`. La vista inicia con los últimos siete días en hora de Puerto Rico. Los totales cuentan intentos y las filas agrupan las coincidencias de minuto, área, motivo, estado HTTP y usuario verificado. Los bloqueos previos a la sesión y las solicitudes con token de automatización no se atribuyen a una cuenta personal.
+
+El arranque crea `platform_security_events` y su índice. El historial comienza con esta versión y registra decisiones de la aplicación. Los rechazos que terminan en Google o Caddy antes de llegar a Faro quedan fuera. La bitácora de accesos mantiene su historial y su cálculo de intentos.
+
+La escritura se realiza en segundo plano cada segundo, con una cola de hasta 2,048 grupos por proceso. Si falla SQL, el servicio reintenta y muestra una advertencia de posibles omisiones durante el proceso actual. Si la cola se llena o el proceso termina abruptamente, pueden perderse eventos pendientes. Para comprobar la instalación con HTTPS obligatorio, consultar `http://127.0.0.1:8000/home` en el propio servidor y verificar que el rechazo 403 aparezca como «Conexión sin HTTPS» al actualizar la bitácora.
+
 ## Protección de datos
 
 - Ejecutar `python -m scripts.check_data_protection` en el entorno del servicio. Solo lee metadatos de SQL Server de la conexión actual, el estado de TDE y el último respaldo completo registrado con el nombre de esa base en msdb. Un resultado sin confirmar puede indicar falta de permisos o de registros. No hace falta ampliar los permisos de la aplicación. El comando devuelve 1 si falla la conexión o si detecta una conexión sin cifrado. El código de salida por sí solo no certifica los demás indicadores.

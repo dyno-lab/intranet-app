@@ -31,6 +31,7 @@ class RequireHTTPS:
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and scope.get("scheme") != "https":
+            scope["faro.security_reason"] = "https"
             response = JSONResponse({"detail": "Se requiere HTTPS."}, status_code=403,
                                     headers=SessionCacheControl.PRIVACY_HEADERS)
             await response(scope, receive, send)
