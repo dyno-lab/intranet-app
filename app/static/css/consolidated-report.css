@@ -23,6 +23,26 @@
 .service-report meter::-webkit-meter-optimum-value { background: var(--sc-accent); }
 .service-report td:last-child meter::-webkit-meter-optimum-value { background: #2061bc; }
 .service-report .sc-goals { max-height: 26rem; }
+.sc-audit { margin: 1.2rem 0; padding: 1rem; border-radius: 1rem; border: 1px solid #c6dfe8; background: #f8fbfd; scroll-margin-top: 7rem; }
+.sc-audit:focus { outline: 2px solid var(--sc-accent); outline-offset: 3px; }
+.sc-audit .sc-heading > div { flex: 1 1 20rem; }
+.sc-audit .sc-heading .sc-hint { margin-top: .35rem; }
+.sc-audit .sc-heading .btn { color: #0c486a; border-color: #39799a; background: white; font-weight: 650; }
+.sc-audit .sc-heading .btn:hover { background: #0c486a; color: white; }
+.sc-audit-summary, .sc-audit-filters { display: flex; flex-wrap: wrap; gap: .65rem; margin: 1rem 0; align-items: end; }
+.sc-audit-filters label { font-weight: 600; font-size: .88rem; color: var(--sc-ink); }
+.sc-audit-filters .sc-hint { margin-left: auto; }
+.sc-audit .sc-state { display: inline-flex; align-items: center; gap: .35rem; white-space: nowrap; padding: .28rem .7rem; border-radius: 2rem; color: #3c5267; background: #e9eff4; font-weight: 650; font-size: .85rem; }
+.sc-audit .sc-state--ok { background: #def4ee; color: #005b50; }
+.sc-audit .sc-state--difference { background: #fee9e9; color: #a12432; }
+.sc-audit .sc-state--unverified { background: #fff0ce; color: #814800; }
+.sc-audit-union { color: var(--sc-ink); font-size: .95rem; }
+.sc-audit-table { background: white; max-height: 25rem; border: 1px solid #d5e4ed; border-radius: .7rem; }
+.sc-audit-table table { min-width: 40rem; }
+.sc-audit-table td { white-space: nowrap; }
+.sc-audit-table th small { display: block; margin-top: .2rem; color: #50657a; font-weight: 400; }
+.sc-audit-table tr[data-audit-state="difference"] td:nth-child(4) { color: #a12432; font-weight: bold; }
+@media print { .sc-audit { display: none !important; } }
 .service-report .sc-goals th:first-child { min-width: 15rem; }
 .service-report .sc-goals td, .service-report .sc-goals th { padding: .55rem; }
 .service-report .sc-detail { padding: 1rem 0; border-top: 1px solid #d9e6ed; }

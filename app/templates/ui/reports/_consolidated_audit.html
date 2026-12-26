@@ -1,0 +1,75 @@
+{% macro amount(value) -%}
+  {%- if value is none -%}—{% elif value is number %}{{ '{:,}'.format(value) }}{% else %}{{ value }}{% endif -%}
+{%- endmacro %}
+<section class="sc-audit" id="sc-audit" aria-labelledby="sc-audit-title" tabindex="-1">
+  <div class="sc-heading">
+    <div>
+      <h3 class="reports-section-title" id="sc-audit-title">Auditoría de resultados</h3>
+      <p class="sc-hint mb-0">Contrasta el informe con las asistencias, las sesiones y las metas del plan. Solo se muestra en pantalla.</p>
+    </div>
+    <button id="sc-audit-run" class="btn btn-outline-primary" type="submit" form="sc-filters"
+            name="audit" value="1" formaction="/ui/reports/consolidado#sc-audit">
+      <i class="bi bi-clipboard-check" aria-hidden="true"></i> {{ 'Volver a auditar' if audit else 'Auditar resultados' }}
+    </button>
+  </div>
+  <div id="sc-audit-message" class="mt-2" role="status" aria-live="polite" hidden></div>
+  {% if audit %}
+  <div id="sc-audit-output">
+    <div class="sc-audit-summary" role="status">
+      <span class="sc-state sc-state--ok"><i class="bi bi-check-circle" aria-hidden="true"></i> {{ audit.matches }} coincidencias</span>
+      <span class="sc-state {% if audit.differences %}sc-state--difference{% endif %}">{{ audit.differences }} diferencias</span>
+      <span class="sc-state {% if audit.unverified %}sc-state--unverified{% endif %}">{{ audit.unverified }} sin verificar</span>
+    </div>
+    {% if audit.coverage_warnings %}
+    <aside class="alert alert-warning" aria-label="Revisar las metas de reclutamiento">
+      <strong>Revisar metas de reclutamiento</strong>
+      <p class="my-1">Estas metas superan los {{ report.sites|length }} residenciales activos. El acumulado cuenta cada residencial una vez aunque participe en varias propuestas. Confirma con la agencia cómo aplicar la meta del período.</p>
+      {% for item in audit.coverage_warnings %}<strong>{{ item.code }}</strong> (meta {{ amount(item.target) }}){% if not loop.last %} · {% endif %}{% endfor %}
+    </aside>
+    {% endif %}
+    {% if audit.proposals|length > 1 %}
+    <p class="sc-audit-union">
+      {% for p in audit.proposals %}{{ p.name }} <strong>{{ amount(p.unique) }}</strong>{% if not loop.last %} + {% endif %}{% endfor %}
+      − <strong>{{ amount(audit.overlap) }}</strong> conteos repetidos entre propuestas
+      = <strong>{{ amount(audit.unique) }} personas únicas</strong>
+    </p>
+    {% endif %}
+    <p class="sc-hint">Se encontraron <strong>{{ amount(audit.without_attendance) }}</strong> sesiones sin asistencia confirmada en el rango.
+      Cuentan en las actividades registradas del mes. El acumulado de actividades exige al menos una asistencia confirmada.
+      Reclutamiento cuenta residenciales distintos.</p>
+    <div class="sc-audit-filters">
+      <label>Buscar indicador o código
+        <input type="search" class="form-control" id="sc-audit-search" placeholder="Ej. 1.a.11" autocomplete="off">
+      </label>
+      <label>Estado
+        <select class="form-select" id="sc-audit-filter">
+          <option value="">Todos</option>
+          <option value="review">Para revisar</option>
+          <option value="difference">Diferencias</option>
+          <option value="unverified">Sin verificar</option>
+          <option value="ok">Coincidencias</option>
+        </select>
+      </label>
+      <span id="sc-audit-count" class="sc-hint" aria-live="polite">{{ audit.rows|length }} verificaciones</span>
+    </div>
+    <div class="table-responsive sc-audit-table" tabindex="0" role="region" aria-label="Comparación de resultados">
+      <table class="table sc-table align-middle mb-0">
+        <thead><tr><th scope="col">Indicador</th><th scope="col">Calculado</th><th scope="col">Referencia</th><th scope="col">Diferencia</th><th scope="col">Estado</th></tr></thead>
+        <tbody>
+          {% for row in audit.rows %}
+          <tr data-audit-state="{{ row.status }}">
+            <th scope="row">{{ row.label }}{% if row.detail %}<small>{{ row.detail }}</small>{% endif %}</th>
+            <td>{{ amount(row.actual) }}</td><td>{{ amount(row.reference) }}</td>
+            <td>{{ '+' if row.difference is not none and row.difference > 0 else '' }}{{ amount(row.difference) }}</td>
+            <td><span class="sc-state sc-state--{{ row.status }}">{{ {'ok':'Coincide','difference':'Diferencia','unverified':'Sin verificar'}[row.status] }}</span></td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      <p id="sc-audit-empty" class="p-3 mb-0" hidden>No hay resultados para estos filtros.</p>
+    </div>
+    <p class="sc-hint mb-0">La diferencia se obtiene al restar la referencia al valor calculado. Una coincidencia confirma el cálculo, aunque la meta aún esté pendiente.
+      Si falta una meta o la actividad no tiene fila en la hoja de cotejo, revisa la configuración del plan.</p>
+  </div>
+  {% endif %}
+</section>

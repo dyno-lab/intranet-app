@@ -2,7 +2,7 @@
 {% set report_proposal_ids = selected_proposal_ids | default([selected_proposal_id] if selected_proposal_id else []) %}
 {% block title %}Informe Consolidado de Servicios{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="/static/css/consolidated-report.css?v=1">
+<link rel="stylesheet" href="/static/css/consolidated-report.css?v=2">
 <div class="reports-page service-report">
   <section class="reports-hero sc-heading">
     <div class="reports-hero__copy">
@@ -53,7 +53,7 @@
   {% if report %}
   <p hidden id="sc-recheck" class="alert alert-info">Actualiza la vista previa para aplicar los nuevos filtros antes de generar el PDF.</p>
   <div id="sc-results">
-    <section class="reports-dashboard sc-panel">
+    <section id="sc-summary" class="reports-dashboard sc-panel">
       <div class="sc-heading">
         <div>
           <span class="reports-hero__eyebrow">Resumen del período</span>
@@ -68,6 +68,7 @@
         {% endfor %}
       </div>
       <p class="sc-hint">No Duplicados cuenta una sola vez a cada participante con asistencia confirmada en el período, aunque aparezca en varios meses, propuestas o residenciales.</p>
+      {% include "ui/reports/_consolidated_audit.html" %}
       {% if report.contracts %}
       <div class="sc-proration">
         <strong>Prorrateo de las metas de actividades</strong>
@@ -178,5 +179,5 @@
   </div>
   {% endif %}
 </div>
-<script defer src="/static/js/consolidated-report.js?v=1"></script>
+<script defer src="/static/js/consolidated-report.js?v=2"></script>
 {% endblock %}

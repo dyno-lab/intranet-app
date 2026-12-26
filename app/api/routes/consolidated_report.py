@@ -19,6 +19,7 @@ from app.api.routes.full_monthly_report import (
 from app.core.auth import require_admin_or_supervisor
 from app.core.roles import report_authorized_name
 from app.models.user import User
+from app.services.consolidated_audit import build_audit
 from app.services.consolidated_report import build_details, build_summary, catalogue, select_period
 
 router = APIRouter(route_class=_BoundedReportRoute)
@@ -43,7 +44,7 @@ def prepare(request: Request, db: Session = Depends(get_db),
     start = params.get("start", default_month)
     end = params.get("end", default_month)
     selected = [_latest_report_proposal_id(proposals)]
-    report, error = None, None
+    report, audit, error = None, None, None
     if submitted_filters:
         submitted = params.getlist("proposal_id")
         selected = [p.proposal_id for p in proposals if str(p.proposal_id) in submitted]
@@ -52,6 +53,8 @@ def prepare(request: Request, db: Session = Depends(get_db),
             selected = selection["selected_proposal_ids"]
             report = build_summary(db, current_user, selection)
             report["charts"] = chart_data(db, _GlobalReportUser(current_user), selection, report["goals"])
+            if params.get("audit") == "1":
+                audit = build_audit(db, current_user, report)
         except HTTPException as exc:
             if exc.status_code != 422:
                 raise
@@ -60,7 +63,7 @@ def prepare(request: Request, db: Session = Depends(get_db),
         request=request, name="ui/reports/consolidated.html", headers=HEADERS,
         context={"request": request, "current_user": current_user, "proposals": proposals,
                  "groups": groups, "selected_proposal_ids": selected, "start": start, "end": end,
-                 "error": error, "report": report, "today": today.isoformat(),
+                 "error": error, "report": report, "audit": audit, "today": today.isoformat(),
                  "token": request.session.setdefault(TOKEN_KEY, secrets.token_urlsafe(32))},
         status_code=422 if error else 200,
     )
