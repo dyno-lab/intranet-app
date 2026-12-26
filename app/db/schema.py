@@ -31,6 +31,20 @@ BEGIN
     );
 END;
 
+-- Retain the historical source ID even if a now-empty proposal is later
+-- deleted. Only surviving, complete chains are eligible for consolidation.
+IF OBJECT_ID(N'dbo.proposal_copies', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.proposal_copies (
+        proposal_id INT NOT NULL PRIMARY KEY,
+        source_proposal_id INT NOT NULL,
+        copied_at DATETIMEOFFSET NOT NULL DEFAULT SYSUTCDATETIME(),
+        CONSTRAINT FK_proposal_copies_target FOREIGN KEY (proposal_id)
+            REFERENCES dbo.proposals(proposal_id) ON DELETE CASCADE,
+        CONSTRAINT CK_proposal_copies_distinct CHECK (source_proposal_id <> proposal_id)
+    );
+END;
+
 IF COL_LENGTH('dbo.proposals', 'status') IS NULL
 BEGIN
     ALTER TABLE dbo.proposals

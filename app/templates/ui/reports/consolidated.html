@@ -1,0 +1,182 @@
+{% extends "ui/_base.html" %}
+{% set report_proposal_ids = selected_proposal_ids | default([selected_proposal_id] if selected_proposal_id else []) %}
+{% block title %}Informe Consolidado de Servicios{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/css/consolidated-report.css?v=1">
+<div class="reports-page service-report">
+  <section class="reports-hero sc-heading">
+    <div class="reports-hero__copy">
+      <span class="reports-hero__eyebrow">Faro de Esperanza · Reportes</span>
+      <h1 class="reports-hero__title">Informe Consolidado de Servicios</h1>
+      <p class="reports-hero__lead">Consulta meses completos de una propuesta o de varias propuestas relacionadas.</p>
+    </div>
+    <a class="btn btn-outline-primary" href="/ui/reports/"><i class="bi bi-arrow-left"></i> Volver a Reportes</a>
+  </section>
+  <section class="reports-dashboard sc-panel">
+    <h2 class="reports-section-title">Período y propuestas</h2>
+    <form id="sc-filters" class="sc-filters" action="/ui/reports/consolidado" method="get">
+      <div>
+        <label class="form-label" for="sc-proposals">Propuestas</label>
+        <select class="form-select" id="sc-proposals" name="proposal_id" required multiple data-report-done="Listo">
+          {% for p in proposals %}
+          <option value="{{ p.proposal_id }}" data-family="{{ groups[p.proposal_id] }}"
+                  {% if p.proposal_id in report_proposal_ids %}selected{% endif %}>{{ p.name }} ({{ p.code }}){% if p.status == 'finalized' or not p.is_active %} · Finalizada{% endif %}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% for field, label, value in [('start','Desde',start), ('end','Hasta',end)] %}
+      <div>
+        <label class="form-label" for="sc-{{ field }}">{{ label }}</label>
+        <input class="form-control" type="month" name="{{ field }}" id="sc-{{ field }}" value="{{ value }}" min="2000-01" max="2100-12" required>
+      </div>
+      {% endfor %}
+      <button type="submit" class="btn btn-primary"><i class="bi bi-search"></i> Vista previa</button>
+      <fieldset id="sc-contracts" {% if report_proposal_ids|length < 2 %}hidden{% endif %}>
+        <legend class="reports-section-title">Vigencia de cada contrato</legend>
+        <p class="sc-hint">Indica los meses completos de cada contrato, aunque consultes solo una parte. Las fechas se usan para calcular las metas de este informe y no cambian las propuestas.</p>
+        {% for p in proposals %}
+          {% set active = report_proposal_ids|length > 1 and p.proposal_id in report_proposal_ids %}
+          <div class="sc-contract" data-proposal="{{ p.proposal_id }}" {% if not active %}hidden{% endif %}>
+            <strong>{{ p.name }} ({{ p.code }})</strong>
+            {% for key, label in [('start','Inicio del contrato'), ('end','Fin del contrato')] %}
+              {% set field = 'contract_' ~ key ~ '_' ~ p.proposal_id %}
+              <label>{{ label }}<input class="form-control" type="month" min="2000-01" max="2100-12" required
+                   aria-label="{{ label }} de {{ p.name }}" name="{{ field }}" value="{{ request.query_params.get(field,'') }}" {% if not active %}disabled{% endif %}></label>
+            {% endfor %}
+          </div>
+        {% endfor %}
+      </fieldset>
+    </form>
+    <p class="sc-hint mb-0" id="sc-status" aria-live="polite">Solo se pueden combinar propuestas con un origen común y una configuración compatible.</p>
+    {% if error %}<div class="alert alert-warning mt-3 mb-0" role="alert">{{ error }}</div>{% endif %}
+  </section>
+  {% if report %}
+  <p hidden id="sc-recheck" class="alert alert-info">Actualiza la vista previa para aplicar los nuevos filtros antes de generar el PDF.</p>
+  <div id="sc-results">
+    <section class="reports-dashboard sc-panel">
+      <div class="sc-heading">
+        <div>
+          <span class="reports-hero__eyebrow">Resumen del período</span>
+          <h2 class="reports-section-title">{{ report.period_label }}</h2>
+          <span class="sc-hint">{{ report.proposals|map(attribute='name')|join(' · ') }}</span>
+        </div>
+        <span class="sc-check"><i class="bi bi-check-circle-fill"></i> {{ 'Propuestas compatibles' if report.proposals|length > 1 else 'Propuesta verificada' }}</span>
+      </div>
+      <div class="sc-metrics">
+        {% for label, value, icon in [('No duplicados', report.no_duplicado.total_all,'people'), ('Participaciones',report.duplicado.total_all,'person-check'), ('Actividades',report.activities,'calendar-check'), ('Meses',report.monthly|length,'calendar3')] %}
+        <div class="sc-metric"><span><i class="bi bi-{{ icon }}"></i> {{ label }}</span><strong>{{ '{:,}'.format(value) }}</strong></div>
+        {% endfor %}
+      </div>
+      <p class="sc-hint">No Duplicados cuenta una sola vez a cada participante con asistencia confirmada en el período, aunque aparezca en varios meses, propuestas o residenciales.</p>
+      {% if report.contracts %}
+      <div class="sc-proration">
+        <strong>Prorrateo de las metas de actividades</strong>
+        {% for p in report.proposals %}
+          {% set c = report.contracts[p.proposal_id] %}
+          <div>{{ p.name }} · {{ c.start.strftime('%m/%Y') }} a {{ c.end.strftime('%m/%Y') }} · <strong>{{ c.included }} de {{ c.duration }} meses</strong></div>
+        {% endfor %}
+        <span>Se suma la parte proporcional de cada meta y se compara con las actividades con asistencia confirmada dentro del rango seleccionado.</span>
+      </div>
+      {% endif %}
+      <div class="table-responsive">
+        <table class="table align-middle mb-0 sc-table">
+          <thead><tr><th>Mes</th><th>Personas únicas</th><th>Actividades</th></tr></thead>
+          <tbody>
+          {% set peaks = {'unique': report.monthly|map(attribute='unique')|max, 'activities': report.monthly|map(attribute='activities')|max} %}
+          {% for row in report.monthly %}
+            <tr><th scope="row">{{ row.label }}</th>
+            {% for key in ['unique','activities'] %}
+              <td><div class="sc-number"><meter min="0" max="{{ [1,peaks[key]]|max }}" value="{{ row[key] }}" aria-label="{{ row.label }}"></meter>{{ '{:,}'.format(row[key]) }}</div></td>
+            {% endfor %}</tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include "ui/reports/_consolidated_charts.html" %}
+      <details class="sc-detail">
+        <summary>Revisar metas y cumplimiento por actividad</summary>
+        <p class="sc-hint">La frecuencia mensual se aplica una sola vez. {% if report.contracts %}El acumulado y la meta prorrateada corresponden al rango elegido.{% else %}Se conserva la meta completa y el acumulado desde el inicio hasta el {{ report.end.strftime('%d/%m/%Y') }}.{% endif %} Reclutamiento mide residenciales distintos.</p>
+        <div class="table-responsive sc-goals">
+          <table class="table table-sm sc-table align-middle">
+            <thead><tr><th>Actividad</th><th>Meta mensual</th>{% for m in report.monthly %}<th>{{ m.short }}</th>{% endfor %}<th>Rango elegido</th><th>Acumulado</th><th>Meta del período</th><th>Cumplimiento</th></tr></thead>
+            <tbody>
+            {% for row in report.goals %}
+              <tr><th scope="row">{{ row.code }} · {{ row.description }}{% if row.recruitment %} · {{ row.population }}{% endif %}</th>
+                <td>{{ 'Según necesidad' if row.as_needed else row.monthly_target if row.monthly_target is not none else '—' }}</td>
+                {% for count in row.counts %}<td>{{ count }}</td>{% endfor %}
+                <td>{{ row.period_count }}</td><td>{{ row.cumulative }}</td>
+                <td>{{ row.period_target if row.period_target is not none else '—' }}</td>
+                <td>{{ ('%.1f'|format(row.period_percent)) ~ '%' if row.period_percent is not none and not row.as_needed else '—' }}</td>
+              </tr>
+            {% else %}<tr><td colspan="{{ report.monthly|length + 6 }}">Sin actividades configuradas en el cotejo.</td></tr>
+            {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </section>
+    <form id="full-monthly-form" method="post" enctype="multipart/form-data" action="/ui/reports/consolidado/pdf" target="_blank" class="reports-dashboard sc-panel">
+      <input type="hidden" name="token" value="{{ token }}">
+      {% for p in report.proposals %}<input type="hidden" name="proposal_id" value="{{ p.proposal_id }}">{% endfor %}
+      <input type="hidden" name="start" value="{{ start }}"><input type="hidden" name="end" value="{{ end }}">
+      {% for id, c in report.contracts.items() %}
+        <input type="hidden" name="contract_start_{{ id }}" value="{{ c.start.strftime('%Y-%m') }}">
+        <input type="hidden" name="contract_end_{{ id }}" value="{{ c.end.strftime('%Y-%m') }}">
+      {% endfor %}
+      <input type="hidden" name="month" value="{{ report.end.month }}">
+      <input type="hidden" name="year" value="{{ report.end.year }}">
+      <input type="hidden" name="centers_notes" value="">
+      <h2 class="reports-section-title">Preparar el PDF</h2>
+      <p class="sc-hint">El PDF conserva las 14 secciones del Informe Mensual Completo. La hoja de cotejo muestra {{ report.monthly[-1].label }} en la columna mensual. El resumen y las comparativas adicionales se ven solo en pantalla.</p>
+      <details class="sc-detail">
+        <summary>Carta y funcionario autorizado</summary>
+        <div class="sc-fields">
+          <label>Funcionario autorizado<input class="form-control" name="authorized_name" maxlength="200"></label>
+          <label>Fecha de la carta<input class="form-control" type="date" name="letter_date" value="{{ today }}"></label>
+          <label>Nombre de quien firma<input class="form-control" name="letter_signer_name" maxlength="200" value="Celia I. Gandía Pabón, CSJ"></label>
+          <label>Cargo<input class="form-control" name="letter_signer_title" maxlength="200" value="Directora"></label>
+          <label>Copia a<input class="form-control" name="letter_copy" maxlength="500" value="c: Lcda. Stella Maris Molina, CEO-CSIF"></label>
+        </div>
+        <label class="w-100 mt-3">Observaciones del período<textarea class="form-control" name="narrative" rows="4" maxlength="20000"></textarea></label>
+      </details>
+      <details class="sc-detail">
+        <summary>Metas de participantes y Bonafides firmados por residencial</summary>
+        <p class="sc-hint">Adjunta solo hojas firmadas para el período completo y las propuestas elegidas. Si dejas el campo vacío se genera una hoja sin firma. Las metas del plan compartido se aplican una sola vez.</p>
+        {% for site in report.sites %}
+        <div class="sc-site">
+          <strong>{{ site.name }}</strong>
+          <label>Meta de personas<input type="number" class="form-control" min="0" max="1000000" name="target_{{ site.residential_id }}" aria-label="Meta de {{ site.name }}" value="{{ report.fixed_targets.get(site.residential_id,'') }}" {% if site.residential_id in report.fixed_targets %}readonly{% endif %}></label>
+          <label>Bonafide firmado · PDF<input class="form-control" type="file" name="signed_bonafide_pdf_{{ site.residential_id }}" accept=".pdf" aria-label="Bonafide de {{ site.name }}"></label>
+        </div>
+        {% endfor %}
+      </details>
+      <details class="sc-detail">
+        <summary>Documentos y evidencia fotográfica</summary>
+        <p class="sc-hint">Los anexos son opcionales y se usan solo para este PDF. Máximo 15 MB por archivo y 60 MB en total.</p>
+        <div class="sc-fields">
+          {% for key, label in [('staffing_pdf','Posiciones existentes'), ('centers_pdf','Centros de servicios y mapa'), ('targets_pdf','Metas por programa y población'), ('visit_roles_pdf','Visitas por puesto')] %}
+          <label>{{ label }} · PDF<input class="form-control" type="file" name="{{ key }}" accept=".pdf"></label>
+          {% endfor %}
+          <label>Hasta 20 fotografías<input class="form-control" type="file" name="photos" multiple accept=".jpg,.jpeg,.png,.pdf"></label>
+        </div>
+      </details>
+      <details class="sc-detail">
+        <summary>Reutilizar complementos del informe mensual</summary>
+        <p class="sc-hint">Los borradores guardan textos y metas editables. Vuelve a adjuntar los archivos de este período.</p>
+        <button class="btn btn-outline-secondary" type="button" id="full-monthly-export">Guardar borrador</button>
+        <button class="btn btn-outline-secondary" type="button" id="full-monthly-import">Cargar borrador</button>
+        <input type="file" id="full-monthly-draft-file" accept="application/json,.json" hidden>
+        <p id="full-monthly-draft-status" role="status"></p>
+      </details>
+      <p class="text-danger" id="full-monthly-upload-error" role="alert" hidden></p>
+      <div class="sc-actions">
+        <button type="submit" name="disposition" value="inline" class="btn btn-outline-primary"><i class="bi bi-file-earmark-pdf"></i> Ver PDF</button>
+        <button type="submit" name="disposition" value="attachment" class="btn btn-primary"><i class="bi bi-download"></i> Descargar PDF</button>
+      </div>
+    </form>
+    <script defer src="/static/js/full-monthly-report.js?v=bonafide-residencial-1"></script>
+  </div>
+  {% endif %}
+</div>
+<script defer src="/static/js/consolidated-report.js?v=1"></script>
+{% endblock %}

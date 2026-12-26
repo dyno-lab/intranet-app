@@ -104,7 +104,7 @@ class ReportMultiProposalTemplateTests(unittest.TestCase):
                     self.assertEqual(parsed.selected, ["1", "2"] if multiple else ["1"])
             templates_checked.add(path.stem)
         self.assertEqual(templates_checked, {
-            "adm", "bonafide", "certificacion", "cursos", "desercion_escolar",
+            "adm", "bonafide", "certificacion", "consolidated", "cursos", "desercion_escolar",
             "duplicado", "embarazo", "hoja_cotejo", "index", "no_duplicado",
             "notas", "por_programa", "productividad", "vca", "visitas",
         })

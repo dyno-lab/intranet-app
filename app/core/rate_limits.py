@@ -56,6 +56,8 @@ class RequestLimits:
             ("GET", "/reporteinstitucionales/farodeesperanza/data"):
                 SlidingWindow(config.INSTITUTIONAL_REQUESTS_PER_MINUTE),
             ("POST", "/ui/reports/completo/pdf"): SlidingWindow(config.MONTHLY_PDF_REQUESTS_PER_MINUTE),
+            ("GET", "/ui/reports/consolidado"): SlidingWindow(config.INSTITUTIONAL_REQUESTS_PER_MINUTE),
+            ("POST", "/ui/reports/consolidado/pdf"): SlidingWindow(config.MONTHLY_PDF_REQUESTS_PER_MINUTE),
         }
 
     def for_ip(self, method: str, path: str, ip: str) -> int:

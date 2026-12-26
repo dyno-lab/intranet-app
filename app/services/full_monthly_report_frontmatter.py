@@ -110,8 +110,15 @@ def cover_pdf(data: dict, supplements: dict) -> bytes:
         _centered(canvas, f"{len(names)} PROPUESTAS SELECCIONADAS", 352.87, 382.15, font, 20)
     month, year = int(data["month"]), int(data["year"])
     fiscal_start = year if month >= 7 else year - 1
-    _centered(canvas, f"{MONTHS[month].upper()} {year}", 352.87, 141.74, font)
-    _centered(canvas, f"Año Fiscal {fiscal_start}-{fiscal_start + 1}", 352.87, 114.98, font)
+    period = data.get("consolidated_period")
+    fiscal = f"Año Fiscal {fiscal_start}-{fiscal_start + 1}"
+    if period:
+        start = data["start"]
+        first_fiscal = start.year if start.month >= 7 else start.year - 1
+        if first_fiscal != fiscal_start:
+            fiscal = f"Años Fiscales {first_fiscal}-{first_fiscal + 1} a {fiscal_start}-{fiscal_start + 1}"
+    _centered(canvas, period.upper() if period else f"{MONTHS[month].upper()} {year}", 352.87, 141.74, font)
+    _centered(canvas, fiscal, 352.87, 114.98, font)
     canvas.save()
     page.merge_page(PdfReader(overlay).pages[0])
     return _write(writer)
@@ -260,7 +267,8 @@ def letter_pdf(data: dict, supplements: dict) -> bytes:
         return Paragraph(text, style)
     supplied_date = supplements.get("letter_date")
     report_date = date.fromisoformat(supplied_date) if supplied_date else date.today()
-    period = f"{MONTHS[int(data['month'])]} {data['year']}"
+    period = data.get("consolidated_period") or f"{MONTHS[int(data['month'])]} {data['year']}"
+    unit = "período" if data.get("consolidated_period") else "mes"
     residentials = data["residentials"]
     recruitment = data.get("recruitment")
     reached_ids = set(recruitment["monthly_residential_ids"]) if recruitment is not None else None
@@ -286,11 +294,11 @@ def letter_pdf(data: dict, supplements: dict) -> bytes:
                   "el trabajo que se está realizando diariamente en el Programa Faro de Esperanza "
                   f"en los {_number(len(locations))} residenciales impactados mencionados a continuación:", initial),
         paragraph(_plain(", ".join(locations)) + "." if locations
-                  else "No se registraron residenciales con asistencia confirmada durante el mes.", initial),
-        paragraph("Durante el mes reportado hemos tenido una participación activa de "
+                  else f"No se registraron residenciales con asistencia confirmada durante el {unit}.", initial),
+        paragraph(f"Durante el {unit} reportado hemos tenido una participación activa de "
                   f"<b><i><u>{_number(data['no_duplicado']['total_all'])} participantes certificados</u></i></b> "
                   "en nuestro programa. En resumen, el Programa Faro de Esperanza de los Centros Sor "
-                  "Isolina Ferré ofreció durante el mes reportado un total de "
+                  f"Isolina Ferré ofreció durante el {unit} reportado un total de "
                   f"<b><i><u>{_number(data['duplicado']['total_all'])} servicios</u></i></b> "
                   "(firmas durante el período), según hojas de asistencias.", initial),
     ]
@@ -316,7 +324,7 @@ def letter_pdf(data: dict, supplements: dict) -> bytes:
             unique_phrase = ("una participación de "
                              f"<b><i><u>{_number(program['total_all'])} participantes</u></i></b> con ")
         name = _plain(block["program_display_name"])
-        story.append(paragraph(f"En el <b>{name}</b> tuvimos durante el mes reportado "
+        story.append(paragraph(f"En el <b>{name}</b> tuvimos durante el {unit} reportado "
                                f"{unique_phrase}un total de <b><i><u>{_number(service_count)} servicios</u></i></b> "
                                "ofrecidos. Los mismos se desglosan a continuación:"))
         sequence = 0
@@ -339,7 +347,7 @@ def letter_pdf(data: dict, supplements: dict) -> bytes:
                     completed_types += 1
                 story.append(paragraph(
                     f"{sequence}. Reclutamiento de grupos - "
-                    f"<b><u>{_number(group_counts['monthly_count'])}</u></b> residenciales atendidos en el mes; "
+                    f"<b><u>{_number(group_counts['monthly_count'])}</u></b> residenciales atendidos en el {unit}; "
                     f"<b><u>{_number(group_counts['cumulative_count'])}</u></b> residenciales distintos acumulados "
                     "en el período de la propuesta.", activity))
             for row in population_rows:
@@ -371,7 +379,7 @@ def letter_pdf(data: dict, supplements: dict) -> bytes:
                   f"y <b><i><u>{_number(external_referrals)} referidos externos</u></i></b> "
                   "para el manejo de casos individualizados."),
         paragraph("Ver informe adjunto para más información sobre las actividades y servicios realizados "
-                  f"por el Programa Faro de Esperanza durante el mes de <b>{_plain(period)}</b>."),
+                  f"por el Programa Faro de Esperanza durante el {unit} de <b>{_plain(period)}</b>."),
     ])
     coverage = data.get("coverage", {})
     inactive = coverage.get("inactive_residentials_with_data", [])

@@ -2826,6 +2826,8 @@ def admin_copy_proposal(
             )
         )
 
+    from app.services.consolidated_proposals import record_proposal_copy
+    record_proposal_copy(db, source.proposal_id, target.proposal_id)
     db.commit()
     return _redirect_with_msg(
         f"/ui/admin/proposals?copied_proposal_id={target.proposal_id}",

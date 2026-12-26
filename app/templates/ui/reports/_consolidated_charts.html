@@ -1,0 +1,42 @@
+<link rel="stylesheet" href="/static/css/consolidated-charts.css?v=1">
+<div class="sc-comparisons">
+  <section class="sc-chart sc-chart-programs" aria-labelledby="sc-programs-title">
+    <h3 id="sc-programs-title">Cumplimiento por programa al cierre</h3>
+    {% if report.charts.programs %}
+      <p id="sc-programs-note">Se comparan las actividades que alcanzaron su meta con las que tienen una meta numérica de período. Se excluyen las actividades «Según necesidad» y sin meta.</p>
+      <table aria-labelledby="sc-programs-title" aria-describedby="sc-programs-note">
+        <tbody>
+          {% for row in report.charts.programs %}
+          <tr>
+            <th scope="row">{{ row.name }} <span class="sc-chart-ratio">{{ row.met }} de {{ row.total }}</span></th>
+            <td aria-hidden="true"><meter min="0" max="100" value="{{ row.percent }}"></meter></td>
+            <td class="sc-chart-value">{{ '%g'|format(row.percent) }}%</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p>Sin metas numéricas de período para comparar.</p>
+    {% endif %}
+  </section>
+  <section class="sc-chart sc-chart-sites" aria-labelledby="sc-sites-title">
+    <h3 id="sc-sites-title">Participantes únicos por residencial</h3>
+    {% if report.charts.sites %}
+      <p id="sc-sites-note">Cada persona cuenta una vez por residencial durante el período. Si recibió servicios en varios residenciales, aparece en cada uno.</p>
+      {% set maximum = [1, report.charts.sites|map(attribute='unique')|max]|max %}
+      <table aria-labelledby="sc-sites-title" aria-describedby="sc-sites-note">
+        <tbody>
+          {% for row in report.charts.sites %}
+          <tr>
+            <th scope="row">{{ row.name }}</th>
+            <td aria-hidden="true"><meter min="0" max="{{ maximum }}" value="{{ row.unique }}"></meter></td>
+            <td class="sc-chart-value">{{ '{:,}'.format(row.unique) }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p>Sin residenciales para comparar.</p>
+    {% endif %}
+  </section>
+</div>

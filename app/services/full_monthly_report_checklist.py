@@ -61,6 +61,9 @@ def _recruitment_row(code, counts, original=None):
 
 def checklist_rows(context, populations, recruitment=None):
     """Group current results and apply the approved plan to display copies only."""
+    if "consolidated_rows" in context:
+        # Period and monthly obligations were already resolved independently.
+        return context["consolidated_rows"]
     programs = []
     multiplier = reference_plan_multiplier(context)
     for program in context.get("program_blocks", []):

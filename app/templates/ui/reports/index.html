@@ -361,6 +361,24 @@
             </button>
           </span>
         </article>
+        {% if option.value == 'completo' and current_user.role in ['admin', 'supervisor'] %}
+        <a class="reports-card text-decoration-none" href="/ui/reports/consolidado"
+           data-report-card="consolidado" data-report-category="bundle">
+          <span class="reports-card__icon" aria-hidden="true"><i class="bi bi-calendar2-range"></i></span>
+          <span class="reports-card__body">
+            <span class="reports-card__topline">
+              <strong class="reports-card__title">Informe Consolidado de Servicios</strong>
+              <span class="reports-card__category reports-card__category--bundle">Consolidado</span>
+            </span>
+            <span class="reports-card__description">Combina meses y propuestas relacionadas. Revisa personas únicas, actividades y cumplimiento de metas.</span>
+            <span class="reports-card__formats">
+              <span class="reports-format reports-format--screen">Pantalla</span>
+              <span class="reports-format reports-format--pdf">PDF</span>
+            </span>
+            <span class="reports-card__action">Abrir informe <i class="bi bi-arrow-up-right" aria-hidden="true"></i></span>
+          </span>
+        </a>
+        {% endif %}
         {% if option.value == 'notas' and current_user.role in ['user', 'supervisor', 'admin'] %}
         <a class="reports-card text-decoration-none" href="/ui/reports/progreso-estudiantil"
            data-report-card="progreso-estudiantil" data-report-category="academic">

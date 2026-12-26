@@ -153,6 +153,13 @@ def _original(template, context, authorized_name):
     if template in pagination:
         context = {**context, "source_template": path, "sheet_css": pagination[template]}
         path = "ui/reports/full_monthly_sheet.html"
+    if context.get("consolidated_sheet"):
+        try:
+            return render_template_to_chromium_pdf_bytes(
+                templates=TEMPLATES, template_name=path, context=context, prefer_chrome=True,
+            )
+        except PDFBackendUnavailableError:
+            pass
     if template in {"visitas", "embarazo", "desercion_escolar", "hoja_cotejo", "admin/hoja_cotejo"}:
         try:
             return render_template_to_chromium_pdf_bytes(templates=TEMPLATES, template_name=path, context=context)
@@ -310,7 +317,8 @@ def build_full_monthly_pdf(data: dict, supplements: dict) -> bytes:
         parts.append(files["visit_roles_pdf"]["content"])
     section(8, parts)
 
-    parts = [institutional_tables.participant_targets_pdf(data, supplements)]
+    target_data = {**data, "proposals": data["target_plan"]} if "target_plan" in data else data
+    parts = [institutional_tables.participant_targets_pdf(target_data, supplements)]
     if "targets_pdf" in files:
         parts.append(files["targets_pdf"]["content"])
     section(9, parts)
@@ -332,7 +340,8 @@ def build_full_monthly_pdf(data: dict, supplements: dict) -> bytes:
     for _ in range(4):
         cursor = front_count + toc_count + 1
         toc_rows = []
-        contents_entries = [{"title": "Carta de resumen de logros del mes", "page": "i", "level": 0}]
+        letter_title = "Carta de resumen de logros del período" if data.get("consolidated_period") else "Carta de resumen de logros del mes"
+        contents_entries = [{"title": letter_title, "page": "i", "level": 0}]
         for section_index, (title, payload) in enumerate(sections):
             toc_rows.append([title, cursor])
             contents_entries.append({"title": title, "page": cursor, "level": 0})
@@ -370,7 +379,8 @@ def build_full_monthly_pdf(data: dict, supplements: dict) -> bytes:
         canvas.drawCentredString(width / 2, 9, f"Informe completo - {number} / {total_pages}")
         canvas.save()
         page.merge_page(PdfReader(overlay).pages[0])
-    writer.add_metadata({"/Title": "Informe mensual completo - " + data["period_label"], "/Author": "Programa Faro de Esperanza"})
+    title = data.get("document_title", "Informe mensual completo")
+    writer.add_metadata({"/Title": title + " - " + data["period_label"], "/Author": "Programa Faro de Esperanza"})
     writer.compress_identical_objects()
     output = BytesIO()
     writer.write(output)
