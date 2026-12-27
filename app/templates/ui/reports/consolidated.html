@@ -76,7 +76,10 @@
           {% set c = report.contracts[p.proposal_id] %}
           <div>{{ p.name }} · {{ c.start.strftime('%m/%Y') }} a {{ c.end.strftime('%m/%Y') }} · <strong>{{ c.included }} de {{ c.duration }} meses</strong></div>
         {% endfor %}
-        <span>Se suma la parte proporcional de cada meta y se compara con las actividades con asistencia confirmada dentro del rango seleccionado.</span>
+        <span>Se suman las metas proporcionales de los contratos y se comparan con las actividades con asistencia confirmada dentro del rango seleccionado.</span>
+        {% if report.institutional_plan %}
+        <div>Las metas de reclutamiento de <strong>18 residenciales</strong> se mantienen fijas. Cada residencial cuenta una sola vez entre todas las propuestas.</div>
+        {% endif %}
       </div>
       {% endif %}
       <div class="table-responsive">
@@ -96,7 +99,7 @@
       {% include "ui/reports/_consolidated_charts.html" %}
       <details class="sc-detail">
         <summary>Revisar metas y cumplimiento por actividad</summary>
-        <p class="sc-hint">La frecuencia mensual se aplica una sola vez. {% if report.contracts %}El acumulado y la meta prorrateada corresponden al rango elegido.{% else %}Se conserva la meta completa y el acumulado desde el inicio hasta el {{ report.end.strftime('%d/%m/%Y') }}.{% endif %} Reclutamiento mide residenciales distintos.</p>
+        <p class="sc-hint">La frecuencia mensual se aplica una sola vez. {% if report.contracts %}El acumulado corresponde al rango elegido.{% else %}Se conserva la meta completa y el acumulado desde el inicio hasta el {{ report.end.strftime('%d/%m/%Y') }}.{% endif %} Reclutamiento mide residenciales distintos.</p>
         <div class="table-responsive sc-goals">
           <table class="table table-sm sc-table align-middle">
             <thead><tr><th>Actividad</th><th>Meta mensual</th>{% for m in report.monthly %}<th>{{ m.short }}</th>{% endfor %}<th>Rango elegido</th><th>Acumulado</th><th>Meta del período</th><th>Cumplimiento</th></tr></thead>

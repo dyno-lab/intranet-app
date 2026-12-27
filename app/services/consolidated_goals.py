@@ -22,6 +22,7 @@ from app.models.proposal_report_program_population import ProposalReportProgramP
 from app.models.proposal_report_program_population_activity_code import (
     ProposalReportProgramPopulationActivityCode as PopulationCode,
 )
+from app.services.consolidated_policy import SHARED_RECRUITMENT_CODES
 from app.services.full_monthly_report_checklist_goals import AS_NEEDED, FIXED_TARGETS, reference_plan_multiplier
 from app.services.full_monthly_report_recruitment import recruitment_code
 from app.services.hoja_cotejo_admin_service import _inclusive_months, _target_for_goal
@@ -121,6 +122,8 @@ def _targets(code, goals, institutional, shares, residential_count, elapsed):
     normalized = code.strip().casefold()
     if institutional and normalized in FIXED_TARGETS:
         monthly, period = FIXED_TARGETS[normalized]
+        if normalized in SHARED_RECRUITMENT_CODES:
+            return monthly, period, False
         return monthly, _prorate(((pid, period) for pid in shares), shares), False
     if institutional and normalized in AS_NEEDED:
         return None, None, True

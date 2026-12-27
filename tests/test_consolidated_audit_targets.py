@@ -49,12 +49,23 @@ class ConsolidatedAuditTargetsTests(unittest.TestCase):
                                 _row(14, "1.a.2"), _row(16, "4.d.12"), _row(18, "9.a.8")]
         self.assertEqual(reference_targets(self.db, self.report), {
             (10, "1.a.11"): _expected(60, 195),
-            (None, "1.a.1"): _expected(18, 19.5),
+            (None, "1.a.1"): _expected(18, 18),
             (None, "1.a.8"): _expected(6, 6.5),
             (14, "1.a.2"): _expected(needed=True),
             (16, "4.d.12"): _expected(1, 1.08),
             (18, "9.a.8"): _expected(),
         })
+
+    def test_coverage_is_one_goal_even_when_the_combined_fraction_is_below_one(self):
+        self.report["institutional_plan"] = True
+        self.report["end"] = date(2026, 8, 31)
+        codes = ["1.a.1", "2.b.1", "3.c.1", "3.c.9", "3.c.19", "4.d.1"]
+        self.report["goals"] = [_row(i, code) for i, code in enumerate(codes, 1)] + [_row(10, "3.c.14")]
+        targets = reference_targets(self.db, self.report)
+        for i, code in enumerate(codes, 1):
+            self.assertEqual(targets[i, code], _expected(18, 18))
+        # The activity 3.c.14 also has an 18-unit target, but counts sessions.
+        self.assertEqual(targets[10, "3.c.14"], _expected(6, 3))
 
     def test_database_goals_ignore_summary_and_outside_or_inactive_obligations(self):
         self.goal(1)

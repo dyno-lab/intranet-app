@@ -85,13 +85,43 @@ class ConsolidatedAuditTests(TestCase):
         refs = {r["label"]: r["reference"] for r in result["rows"]}
         self.assertEqual(refs["1.a.1 · Acumulado"], 2)
         self.assertEqual(refs["1.a.11 · Acumulado"], 3)
-        self.assertEqual(result["coverage_warnings"], [{"code": "1.a.1", "target": 12}])
+        self.assertEqual(refs["1.a.1 · Meta del período"], 18)
+        # This synthetic fixture contains only two active residentials.
+        self.assertEqual(result["coverage_warnings"], [{"code": "1.a.1", "target": 18}])
 
     def test_missing_row_does_not_pass_silently(self):
         report = self.summary()
         report["goals"].clear()
         result = self.audit(report)
         self.assertGreater(result["unverified"], 0)
+
+    def test_b_and_c_reach_all_18_residentials_once_even_with_a_partial_contract(self):
+        from app.services.consolidated_pdf import _checklist
+
+        self.db.execute(self.f.tables["proposal_report_programs"].update().values(code="1A"))
+        self.db.execute(self.f.tables["proposal_population_groups"].update().values(label="Niños"))
+        for site in range(3, 19):
+            self.f.insert("residentials", residential_id=site, code=f"R{site}", name=f"Site {site}", is_active=True)
+            self.f.insert("activity_sessions", session_id=100 + site, proposal_id=2, activity_code_id=10,
+                          session_date=date(2026, 11, 30), residential_id=site)
+            self.f.insert("attendance", attendance_id=100 + site, participant_id=1, session_id=100 + site, attended=True)
+        self.db.commit()
+        selection = select_period(self.db, [1, 2], "2026-04", "2026-11", values={
+            "contract_start_1": "2026-04", "contract_end_1": "2026-06",
+            "contract_start_2": "2026-07", "contract_end_2": "2026-12",
+        })
+        report = build_summary(self.db, self.f.user, selection)
+        audit = self.audit(report)
+        self.assertEqual((audit["differences"], audit["coverage_warnings"]), (0, []))
+        printed = {row["activity_code"]: row for _, entries in _checklist(report)["consolidated_rows"]
+                   for _, row in entries if row}
+        self.assertEqual(printed["1.a.1"]["cumulative_ratio"], "18/18")
+        self.assertEqual(printed["1.a.1"]["percent"], 100)
+        self.assertEqual(printed["1.a.1"]["activities_count"], 16)
+        self.assertEqual(printed["1.a.11"]["cumulative_ratio"], "19/330")
+
+        report["goals"][0]["period_target"] = 33
+        self.assertEqual(self.audit(report)["differences"], 1)
 
     def test_role_is_enforced_at_service_boundary(self):
         report = self.summary()

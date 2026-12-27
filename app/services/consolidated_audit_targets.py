@@ -11,6 +11,7 @@ from app.models.activity_productivity_goal import ActivityProductivityGoal as Go
 from app.models.activity_session import ActivitySession
 from app.models.attendance import Attendance
 from app.models.residential import Residential
+from app.services.consolidated_policy import SHARED_RECRUITMENT_CODES
 from app.services.full_monthly_report_checklist_goals import AS_NEEDED, FIXED_TARGETS
 from app.services.full_monthly_report_targets import PROPOSAL_TARGETS
 
@@ -107,7 +108,8 @@ def reference_targets(db, report):
     for activity_id, code in keys:
         if institutional and code in FIXED_TARGETS:
             monthly, period = FIXED_TARGETS[code]
-            target = _result(monthly, period * sum(fractions.values()))
+            multiplier = 1 if code in SHARED_RECRUITMENT_CODES else sum(fractions.values())
+            target = _result(monthly, period * multiplier)
         elif institutional and code in AS_NEEDED:
             target = _result(as_needed=True)
         else:

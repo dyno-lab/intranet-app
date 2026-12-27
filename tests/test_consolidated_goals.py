@@ -175,7 +175,27 @@ class ConsolidatedGoalsTests(unittest.TestCase):
         self.months = [date(2026, 8, 1)]
         august = self.rows(institutional_plan=True)[0]
         self.assertEqual((august["period_count"], august["cumulative"]), (1, 2))
-        self.assertEqual((row["monthly_target"], row["period_target"]), (18, 36))
+        self.assertEqual((row["monthly_target"], row["period_target"]), (18, 18))
+        self.assertEqual(row["period_percent"], 11.11)
+
+    def test_shared_recruitment_goal_is_fixed_even_for_partial_contracts(self):
+        months = [date(2026, m, 1) for m in range(4, 12)]
+        contracts = {
+            1: dict(start=months[0], end=months[2], included=3, duration=3),
+            2: dict(start=months[3], end=date(2026, 12, 1), included=5, duration=6),
+        }
+        for program, label, code in (
+            ("1A", "Niños", "1.a.1"), ("2B", "Jóvenes y Adultos", "2.b.1"),
+            ("3C", "Niños", "3.c.1"), ("3C", "Jóvenes", "3.c.9"),
+            ("3C", "Adultos", "3.c.19"), ("4D", "Adulto Mayor", "4.d.1"),
+        ):
+            with self.subTest(code=code):
+                self.db.execute(self.tables["proposal_report_programs"].update().values(code=program))
+                self.db.execute(self.tables["proposal_population_groups"].update().values(label=label))
+                rows = build_goals(self.db, self.proposals, months[0], date(2026, 11, 30), months, 18,
+                                   institutional_plan=True, contracts=contracts)
+                row = next(r for r in rows if r["recruitment"])
+                self.assertEqual((row["code"], row["monthly_target"], row["period_target"]), (code, 18, 18))
 
     def test_percentages_can_exceed_one_hundred(self):
         self.goal(1, monthly=1, period=1)
