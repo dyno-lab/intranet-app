@@ -40,7 +40,7 @@ def _coverage(db, report, ids):
         term = range(_month(contract["start"]), _month(contract["end"]) + 1)
         included = requested.intersection(term)
         if not included:
-            raise HTTPException(422, "El contrato no cubre ningún mes del período que se audita.")
+            raise HTTPException(422, "El ciclo no cubre ningún mes del período que se audita.")
         covered.update(included)
         fractions[proposal_id] = Fraction(len(included), len(term))
     return fractions, len(covered)

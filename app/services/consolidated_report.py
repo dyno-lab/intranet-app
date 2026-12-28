@@ -53,12 +53,12 @@ def _contracts(chosen, first, last, values):
             begin = _month(values.get(f"contract_start_{key}"))
             finish = _month(values.get(f"contract_end_{key}"))
         except HTTPException as exc:
-            raise HTTPException(422, f"Indica los meses de inicio y fin del contrato de {proposal.name}.") from exc
+            raise HTTPException(422, f"Indica los meses de inicio y fin del ciclo de {proposal.name}.") from exc
         if finish < begin:
-            raise HTTPException(422, f"El fin del contrato de {proposal.name} es anterior a su inicio.")
+            raise HTTPException(422, f"El fin del ciclo de {proposal.name} es anterior a su inicio.")
         overlap = length(max(first, begin), min(last, finish))
         if overlap < 1:
-            raise HTTPException(422, f"El contrato de {proposal.name} no coincide con los meses seleccionados.")
+            raise HTTPException(422, f"El ciclo de {proposal.name} no coincide con los meses seleccionados.")
         contracts[key] = {"start": begin, "end": finish, "included": overlap, "duration": length(begin, finish)}
     return contracts
 

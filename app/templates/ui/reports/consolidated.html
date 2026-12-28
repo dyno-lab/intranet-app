@@ -33,7 +33,7 @@
       <button type="submit" class="btn btn-primary"><i class="bi bi-search"></i> Vista previa</button>
       <fieldset id="sc-contracts" {% if report_proposal_ids|length < 2 %}hidden{% endif %}>
         <legend class="reports-section-title">Vigencia de cada ciclo</legend>
-        <p class="sc-hint">Indica los meses completos de cada contrato, aunque consultes solo una parte. Las fechas se usan para calcular las metas de este informe y no cambian las propuestas.</p>
+        <p class="sc-hint">Indica los meses completos de cada ciclo, aunque consultes solo una parte. Las fechas se usan para calcular las metas de este informe y no cambian las propuestas.</p>
         {% for p in proposals %}
           {% set active = report_proposal_ids|length > 1 and p.proposal_id in report_proposal_ids %}
           <div class="sc-contract" data-proposal="{{ p.proposal_id }}" {% if not active %}hidden{% endif %}>
@@ -76,7 +76,7 @@
           {% set c = report.contracts[p.proposal_id] %}
           <div>{{ p.name }} · {{ c.start.strftime('%m/%Y') }} a {{ c.end.strftime('%m/%Y') }} · <strong>{{ c.included }} de {{ c.duration }} meses</strong></div>
         {% endfor %}
-        <span>Se suman las metas proporcionales de los contratos y se comparan con las actividades con asistencia confirmada dentro del rango seleccionado.</span>
+        <span>Se suman las metas proporcionales de los ciclos y se comparan con las actividades con asistencia confirmada dentro del rango seleccionado.</span>
         {% if report.institutional_plan %}
         <div>Las metas de reclutamiento de <strong>18 residenciales</strong> se mantienen fijas. Cada residencial cuenta una sola vez entre todas las propuestas.</div>
         {% endif %}
