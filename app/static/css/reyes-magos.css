@@ -1,0 +1,291 @@
+/* Solo el portal y la entrada a Faro. La franja inferior es la cajita de grama. */
+body.reyes-magos {
+  --reyes-art: url("../img/reyes-magos.avif");
+  isolation: isolate;
+  position: relative;
+  background: #fce5b6;
+}
+
+.reyes-magos::before,
+.reyes-magos::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--reyes-art) left bottom / auto 305% no-repeat;
+  pointer-events: none;
+}
+
+.reyes-magos::after {
+  left: 63%;
+  background-position: right bottom;
+  mask-image: linear-gradient(90deg, transparent, black 84%);
+}
+
+.reyes-magos .program-hub,
+.reyes-magos .login-layout {
+  container: reyes / inline-size;
+  overflow: hidden;
+  box-shadow: 0 18px 48px #39220530;
+}
+
+.reyes-banner {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  grid-column: 1 / -1;
+  flex: none;
+  width: 100%;
+  aspect-ratio: 1774 / 291;
+  overflow: hidden;
+  background: #fff4dd;
+  color: #123352;
+  text-shadow: 0 1px 3px #fff8e1;
+}
+
+.reyes-banner::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--reyes-art) center bottom / 100% 304.811% no-repeat;
+}
+
+.reyes-greeting {
+  display: inline-flex;
+  align-items: center;
+  gap: .45em;
+  color: #ad4026;
+  font: 700 1.42cqw/1.35 "Segoe Print", "Bradley Hand", "Segoe UI", cursive;
+}
+
+.reyes-greeting::before,
+.login-layout .reyes-greeting::after {
+  content: "✴";
+  color: #db8a0b;
+  font: 1.38em/1 "Segoe UI Symbol", sans-serif;
+}
+
+/* Portal de Programas */
+.reyes-magos.program-hub-body {
+  --reyes-margin: clamp(12px, 2vw, 32px);
+  padding-block: var(--reyes-margin);
+}
+
+.reyes-magos .program-hub {
+  width: min(90%, 1440px);
+  min-height: calc(100vh - 2 * var(--reyes-margin));
+  margin: 0 auto;
+  border-radius: 24px;
+  background: #f8faff;
+}
+
+.reyes-magos .program-hub__header {
+  padding-block: .65rem;
+  border-bottom: 0;
+}
+
+.reyes-magos .program-hub__intro {
+  margin: 0 0 0 2.2cqw;
+}
+
+.reyes-banner .program-hub__title {
+  color: inherit;
+  font-size: 2.62cqw;
+  font-weight: 750;
+  letter-spacing: -.042em;
+  margin-top: .65cqw;
+}
+
+.reyes-banner .program-hub__subtitle {
+  color: inherit;
+  font-size: 1.18cqw;
+  font-weight: 500;
+  margin-top: .4cqw;
+}
+
+.reyes-magos.portal-welcome .reyes-greeting {
+  font-size: 2.18cqw;
+}
+
+.reyes-magos .program-hub__main {
+  padding-block: clamp(16px, 1.9vw, 32px);
+  background: linear-gradient(135deg, #fffeff, #f8fafd);
+}
+
+/* Acceso a Faro */
+.login-layout .reyes-greeting {
+  width: 29%;
+  justify-content: center;
+  text-align: center;
+  transform: translateY(-5%) rotate(-4deg);
+  font-size: 3.06cqw;
+  line-height: 1.17;
+  letter-spacing: -.04em;
+}
+
+.login-layout .reyes-greeting::before {
+  font-size: .9em;
+  align-self: flex-start;
+}
+
+.login-layout .reyes-greeting::after {
+  font-size: .6em;
+  align-self: flex-end;
+}
+
+.reyes-magos .brand-logo {
+  background: #fff;
+  border-radius: 10px;
+  filter: drop-shadow(0 3px 8px #04182220);
+}
+
+.reyes-magos .login-panel,
+.reyes-magos .login-card {
+  min-width: 0;
+}
+
+@media (max-width: 991px) {
+  .reyes-magos .program-hub {
+    width: calc(100% - 24px);
+    border-radius: 18px;
+  }
+
+  .reyes-magos .login-shell {
+    padding: clamp(12px, 3vw, 24px);
+  }
+}
+
+/* En pantallas estrechas el acceso sigue justo debajo del saludo y el logo. */
+@media screen and (max-width: 991px) {
+  .reyes-magos .login-layout {
+    grid-template-columns: minmax(0, 1fr);
+    background: linear-gradient(155deg, #0d3b66, #165a8c 55%, #2a9d8f);
+    color: white;
+    border-radius: 18px;
+  }
+
+  .reyes-magos .brand-panel,
+  .reyes-magos .brand-content {
+    display: contents;
+  }
+
+  .reyes-magos .brand-panel::after {
+    display: none;
+  }
+
+  .reyes-magos .brand-heading {
+    display: grid;
+    grid-template-columns: min(36cqw, 160px) 1fr;
+    align-items: center;
+    column-gap: 3cqw;
+    padding: min(4cqw, 20px) 5cqw;
+  }
+
+  .reyes-magos .brand-logo {
+    grid-row: 1 / 3;
+    width: 100%;
+    margin: 0;
+  }
+
+  .reyes-magos .brand-eyebrow {
+    align-self: end;
+    margin: 0;
+    padding: 0;
+    background: none;
+    border: none;
+    font-size: clamp(.6rem, 2.5cqw, .8rem);
+  }
+
+  .reyes-magos .brand-title {
+    align-self: start;
+    margin: 0;
+    font-size: clamp(1.1rem, 4.7cqw, 2rem);
+  }
+
+  .reyes-magos .login-panel {
+    grid-row: 3;
+    color: var(--faro-text);
+    padding: min(5cqw, 32px);
+  }
+
+  .reyes-magos .brand-subtitle {
+    max-width: none;
+    margin: 5cqw 5cqw 1rem;
+  }
+
+  .reyes-magos .mission-grid {
+    margin: 0 5cqw 5cqw;
+  }
+}
+
+@media screen and (max-width: 380px) {
+  .reyes-magos .form-select {
+    font-size: .85rem;
+    padding-left: .55rem;
+  }
+}
+
+@container reyes (max-width: 860px) {
+  .program-hub .reyes-banner {
+    display: block;
+    aspect-ratio: auto;
+    padding: 14px 4cqw 24cqw;
+    text-align: center;
+  }
+
+  .program-hub .reyes-banner::before {
+    inset: auto 0 0 auto;
+    width: 136%;
+    aspect-ratio: 1774 / 291;
+    mask-image: linear-gradient(transparent, black 10%);
+  }
+
+  .reyes-magos .program-hub__intro {
+    margin: 0;
+  }
+
+  .program-hub .reyes-greeting {
+    font-size: 14px;
+  }
+
+  .reyes-magos.portal-welcome .reyes-greeting {
+    font-size: 20px;
+  }
+
+  .reyes-banner .program-hub__title {
+    font-size: clamp(22px, 5.7cqw, 30px);
+  }
+
+  .reyes-banner .program-hub__subtitle {
+    font-size: clamp(12px, 2.5cqw, 14px);
+  }
+}
+
+@media print {
+  body.reyes-magos,
+  .reyes-magos .program-hub,
+  .reyes-magos .login-layout {
+    background: #fff;
+    box-shadow: none;
+    width: 100%;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .reyes-magos::before,
+  .reyes-magos::after,
+  .reyes-banner::before,
+  .reyes-greeting,
+  .portal-welcome .reyes-banner,
+  .login-layout .reyes-banner {
+    display: none;
+  }
+
+  .program-hub .reyes-banner {
+    aspect-ratio: auto;
+    padding: 0;
+    background: #fff;
+  }
+}

@@ -1,0 +1,52 @@
+/* Debajo del encabezado de Inicio, fuera del área de controles al desplazarse. */
+@media screen {
+  .ui-content-shell {
+    padding-top: 0;
+  }
+
+  .ui-content-shell::before {
+    content: "";
+    display: block;
+    margin-inline: -2rem;
+    aspect-ratio: 900 / 79;
+    background: url("../img/faro-home-reyes.svg") center top / 100% auto no-repeat;
+    pointer-events: none;
+  }
+}
+
+@media screen and (max-width: 991.98px) {
+  .ui-content-shell::before {
+    margin-inline: -1rem;
+  }
+}
+
+@media screen and (prefers-reduced-motion: no-preference) {
+  .ui-content-shell::before {
+    animation: brillo-reyes 3.7s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes brillo-reyes {
+  from { filter: brightness(1) drop-shadow(0 0 3px transparent); }
+  to { filter: brightness(1.07) drop-shadow(0 0 4px #ffc43780); }
+}
+
+@media screen and (max-width: 590px) {
+  .ui-content-shell::before {
+    aspect-ratio: 700 / 90;
+    background-size: 128.57% auto;
+  }
+}
+
+/* El encabezado y la guirnalda deben caber en el mismo ancho. */
+@media screen and (max-width: 355px) {
+  .ui-topbar {
+    padding-inline: .45rem;
+  }
+
+  .ui-topbar,
+  .ui-topbar__left,
+  .ui-topbar__right {
+    gap: .4rem;
+  }
+}
