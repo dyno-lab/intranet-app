@@ -32,13 +32,13 @@
       {% endfor %}
       <button type="submit" class="btn btn-primary"><i class="bi bi-search"></i> Vista previa</button>
       <fieldset id="sc-contracts" {% if report_proposal_ids|length < 2 %}hidden{% endif %}>
-        <legend class="reports-section-title">Vigencia de cada contrato</legend>
+        <legend class="reports-section-title">Vigencia de cada ciclo</legend>
         <p class="sc-hint">Indica los meses completos de cada contrato, aunque consultes solo una parte. Las fechas se usan para calcular las metas de este informe y no cambian las propuestas.</p>
         {% for p in proposals %}
           {% set active = report_proposal_ids|length > 1 and p.proposal_id in report_proposal_ids %}
           <div class="sc-contract" data-proposal="{{ p.proposal_id }}" {% if not active %}hidden{% endif %}>
             <strong>{{ p.name }} ({{ p.code }})</strong>
-            {% for key, label in [('start','Inicio de ciclo'), ('end','Fin del contrato')] %}
+            {% for key, label in [('start','Inicio de ciclo'), ('end','Fin de ciclo')] %}
               {% set field = 'contract_' ~ key ~ '_' ~ p.proposal_id %}
               <label>{{ label }}<input class="form-control" type="month" min="2000-01" max="2100-12" required
                    aria-label="{{ label }} de {{ p.name }}" name="{{ field }}" value="{{ request.query_params.get(field,'') }}" {% if not active %}disabled{% endif %}></label>
