@@ -28,8 +28,13 @@
           <span class="attendance-detail-hero__eyebrow">Operación de asistencia</span>
           <h1 class="attendance-detail-hero__title">Marcar asistencia</h1>
           <div class="attendance-detail-hero__control-card">
+            {% if is_draft %}
+            <span class="attendance-detail-hero__control-label">Nueva sesión</span>
+            <strong class="attendance-detail-hero__control">Sin guardar</strong>
+            {% else %}
             <span class="attendance-detail-hero__control-label">Número de control</span>
             <strong class="attendance-detail-hero__control">{{ session.control_number or '-' }}</strong>
+            {% endif %}
           </div>
         </div>
 
@@ -99,11 +104,11 @@
       <div class="attendance-detail-actions">
         <div class="attendance-detail-actions__main">
           <div class="attendance-detail-actions__group attendance-detail-actions__group--primary">
-            {% if not session_read_only %}
+            {% if not session_read_only and not is_draft %}
             <button class="btn btn-primary" type="button" data-bs-toggle="collapse" data-bs-target="#editSessionForm">
               Editar sesión
             </button>
-            {% else %}
+            {% elif session_read_only %}
             <span class="badge bg-secondary attendance-detail-actions__badge">Solo lectura</span>
             {% endif %}
             <a class="btn btn-outline-secondary" href="{{ back_to_list_url or '/ui/listado' }}">Volver a sesiones</a>
@@ -113,13 +118,7 @@
           </div>
 
           <div class="attendance-detail-actions__group attendance-detail-actions__group--danger">
-            {% if current_user and current_user.role in ["admin", "supervisor"] and not session_read_only %}
-            <form method="post"
-                  action="/ui/listado/{{ session.session_id }}/clear-attendance"
-                  class="attendance-detail-actions__form"
-                  onsubmit="return confirm('¿Eliminar todas las asistencias marcadas de esta sesión?');">
-              <button type="submit" class="btn btn-outline-warning">Eliminar asistencias</button>
-            </form>
+            {% if current_user and current_user.role in ["admin", "supervisor"] and not session_read_only and not is_draft %}
             <form method="post"
                   action="/ui/listado/{{ session.session_id }}/delete"
                   class="attendance-detail-actions__form"
@@ -134,15 +133,17 @@
       <div class="attendance-detail-note">
         <div class="attendance-detail-note__icon" aria-hidden="true"><i class="bi bi-info-circle-fill"></i></div>
         <p class="mb-0">
-          {% if current_user.role == 'viewer' %}
+          {% if session_read_only %}
           Las marcas reflejan la asistencia registrada y están disponibles únicamente para consulta.
+          {% elif is_draft %}
+          Marca a quienes asistieron. Al pulsar <strong>Guardar Asistencia</strong> se creará la sesión y se asignará el número de control. Si sales antes, la sesión no se guardará.
           {% else %}
           Marca los participantes operativos de esta propuesta que asistieron y presiona <strong>Guardar Asistencia</strong>. Los participantes inactivos aparecen en rojo y no se pueden marcar.
           {% endif %}
         </p>
       </div>
 
-      {% if not session_read_only %}
+      {% if not session_read_only and not is_draft %}
       <div class="collapse attendance-session-edit{% if open_edit_session_form is defined and open_edit_session_form %} show{% endif %}" id="editSessionForm">
         <div class="attendance-section__header attendance-section__header--compact">
           <div>
@@ -265,14 +266,27 @@
   </section>
   {% endif %}
 
-  <form method="post">
+  <form method="post" id="attendance-form" {% if is_draft %}action="/ui/listado/create-session"{% endif %}>
+    {% if is_draft %}
+    <input type="hidden" name="confirm_attendance" value="1">
+    <input type="hidden" name="session_date" value="{{ session.session_date }}">
+    <input type="hidden" name="residential_id" value="{{ session.residential_id }}">
+    <input type="hidden" name="proposal_id" value="{{ session.proposal_id }}">
+    <input type="hidden" name="activity_code_id" value="{{ session.activity_code_id }}">
+    <input type="hidden" name="employee_id" value="{{ session.employee_id }}">
+    {% if draft_minutes is not none %}
+    <input type="hidden" name="hours_minutes" value="{{ draft_minutes }}">
+    {% endif %}
+    {% endif %}
     <section class="attendance-section attendance-participants-section">
       <div class="card shadow-sm border-0 attendance-participants-card">
         <div class="card-body">
           <div class="attendance-section__header attendance-section__header--tight">
             <div>
               <h2 class="attendance-section__title">Participantes de la sesión</h2>
-              <p class="attendance-section__text">Se conservan columnas, bloqueos, participantes inactivos y la lógica actual de guardado.</p>
+              {% if not session_read_only %}
+              <p class="attendance-section__text">Debes marcar al menos un participante en la columna «Asistió».</p>
+              {% endif %}
             </div>
           </div>
 
@@ -311,6 +325,7 @@
                       <input type="checkbox"
                              class="attendance-participants-checkbox"
                              name="present"
+                             aria-label="Asistió {{ pp.nombre or '' }} {{ pp.apellido_paterno or '' }} {{ pp.expediente_num or '' }}"
                              value="{{ pp.proposal_participant_id }}"
                              {% if pp.proposal_participant_id in attended_ids %}checked{% endif %}
                              {% if not is_active or session_read_only %}disabled{% endif %}>
@@ -342,7 +357,7 @@
             </div>
             <div class="attendance-participants-savebar__actions">
               {% if not session_read_only %}
-              <button class="btn btn-success">Guardar Asistencia</button>
+              <button type="submit" class="btn btn-success">Guardar Asistencia</button>
               {% else %}
               <button class="btn btn-secondary" disabled>Sesión en solo lectura</button>
               {% endif %}
@@ -352,6 +367,15 @@
       </div>
     </section>
   </form>
+  <dialog id="attendance-required" class="border-0 shadow rounded-4 p-4" aria-labelledby="attendance-required-title">
+    <h2 id="attendance-required-title" class="h5 fw-bold">
+      <i class="bi bi-exclamation-triangle-fill text-warning me-2" aria-hidden="true"></i>Asistencia incompleta
+    </h2>
+    <p>Marca al menos un participante para guardar la asistencia.</p>
+    <form method="dialog" class="text-end">
+      <button class="btn btn-primary" autofocus>Volver a la asistencia</button>
+    </form>
+  </dialog>
 </div>
 
 <script>
@@ -422,7 +446,7 @@
       options.forEach((option) => {
         const optionProposal = option.dataset.proposalId || '';
         const optionProposals = (option.dataset.proposalIds || '').split(',').filter(Boolean);
-        const allowed = selectedProposal ? optionProposals.includes(selectedProposal) : optionProposal === '';
+        const allowed = selectedProposal ? !optionProposals.length || optionProposals.includes(selectedProposal) : optionProposal === '';
         option.hidden = !allowed;
         if (!allowed && option.selected) {
           activitySelect.value = '';
@@ -446,6 +470,39 @@
   const showAttendedOnlyFilter = document.getElementById('show-attended-only-filter');
   const visibleParticipantsCount = document.getElementById('visible-participants-count');
   const noParticipantFilterResultsRow = document.getElementById('no-participant-filter-results-row');
+  const attendanceForm = document.getElementById('attendance-form');
+  const warning = document.getElementById('attendance-required');
+  let submitting = false;
+  attendanceForm.addEventListener('submit', (event) => {
+    if (submitting) {
+      event.preventDefault();
+      return;
+    }
+    if (!attendanceCheckboxes.some((checkbox) => checkbox.checked)) {
+      event.preventDefault();
+      warning.showModal();
+      return;
+    }
+    submitting = true;
+  });
+  warning.addEventListener('close', () => {
+    const first = attendanceCheckboxes.find((box) => !box.disabled && box.offsetParent);
+    (first || clearAgeFilterButton)?.focus();
+  });
+  window.addEventListener('pageshow', (event) => {
+    if (event.persisted && submitting && attendanceForm.elements.confirm_attendance) {
+      window.location.replace({{ back_to_list_url | default('/ui/listado', true) | tojson }});
+      return;
+    }
+    submitting = false;
+  });
+  {% if is_draft %}
+  window.addEventListener('beforeunload', (event) => {
+    if (submitting) return;
+    event.preventDefault();
+    event.returnValue = true;
+  });
+  {% endif %}
 
   function refreshAttendanceCounter() {
     if (!counterValue) return;

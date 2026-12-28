@@ -63,12 +63,13 @@ from app.core.period_guard import (
     require_session_date_not_future,
 )
 from app.core.session_rules import activity_code_allowed_for_proposal
-from app.services.activity_proposals import attach_activity_assigned_proposal_ids, load_activity_codes_for_proposal
-from app.services.session_control_numbers import persist_session_control_number, update_session_fields
+from app.services.activity_proposals import attach_activity_assigned_proposal_ids
+from app.services.session_control_numbers import update_session_fields
+from app.services.session_attendance import ATTENDANCE_REQUIRED, stage_session_attendance
 from app.services.monthly_attendance import change_months
 from app.services.proposal_participant_sync import get_different_proposal_participant_fields
 from app.services.participant_residency import (
-    stay_on_date, eligible_on_date, session_snapshot_join, lock_residential,
+    stay_on_date, session_snapshot_join, lock_residential,
     require_session_stay_compatibility,
 )
 from app.services.participant_transfers import require_available_number
@@ -420,9 +421,9 @@ def _sort_activity_codes(activity_codes: list[ActivityCode]) -> list[ActivityCod
     return sorted(activity_codes, key=lambda activity_code: _activity_code_sort_key(activity_code.code))
 
 
-def _load_activity_codes_for_proposal(db: Session, proposal_id: int | None, active_only: bool = True):
-    activity_codes = load_activity_codes_for_proposal(db, proposal_id, active_only=active_only)
-    return _sort_activity_codes(attach_activity_assigned_proposal_ids(db, activity_codes))
+def _attendance_activity_codes(db: Session):
+    codes = db.scalars(select(ActivityCode).where(ActivityCode.is_active == True)).all()  # noqa: E712
+    return _sort_activity_codes(attach_activity_assigned_proposal_ids(db, codes))
 
 
 def _redirect_if_proposal_finalized(proposal: Proposal | None, redirect_url: str, message: str):
@@ -886,12 +887,7 @@ def _render_listado_selector(
     stmt = base_stmt.offset(pagination["offset"]).limit(pagination["per_page"])
     sessions = db.execute(stmt).all()
 
-    activity_codes = _sort_activity_codes(
-        db.execute(
-            select(ActivityCode).where(ActivityCode.is_active == True)  # noqa: E712
-        ).scalars().all()
-    )
-    activity_codes = attach_activity_assigned_proposal_ids(db, activity_codes)
+    activity_codes = _attendance_activity_codes(db)
     employees = db.execute(
         select(Employee).where(Employee.is_active == True).order_by(Employee.full_name)  # noqa: E712
     ).scalars().all()
@@ -2480,7 +2476,7 @@ def export_sessions_csv(
 
 def _render_open_session(
     request: Request,
-    session_id: int,
+    session_id: int | None,
     db: Session,
     current_user: User,
     control_number: str | None = None,
@@ -2495,10 +2491,12 @@ def _render_open_session(
     msg: str | None = None,
     edit_form: dict | None = None,
     open_edit_session_form: bool = False,
+    draft: ActivitySession | None = None,
+    draft_minutes: float | None = None,
 ):
-    s = db.get(ActivitySession, session_id)
+    s = draft if draft is not None else db.get(ActivitySession, session_id)
     if not s:
-        raise HTTPException(status_code=404, detail="SesiÃ³n no encontrada.")
+        raise HTTPException(status_code=404, detail="Sesión no encontrada.")
 
     _check_session_access(s, current_user, request)
 
@@ -2508,20 +2506,24 @@ def _render_open_session(
     proposal_is_finalized = is_proposal_finalized(proposal)
     session_period_locked = bool(proposal and is_session_date_in_locked_period(proposal, s.session_date))
 
-    activity_codes = _load_activity_codes_for_proposal(db, s.proposal_id, active_only=True)
-    employees = db.execute(
-        select(Employee).where(Employee.is_active == True).order_by(Employee.full_name)  # noqa: E712
-    ).scalars().all()
-    proposals = db.execute(select(Proposal).order_by(Proposal.code)).scalars().all()
-
     proposal_participant_rows = _load_session_proposal_participants(db, s, current_user)
-
-    att_stmt = select(Attendance.proposal_participant_id).where(
-        Attendance.session_id == session_id,
-        Attendance.attended == True,
-        Attendance.proposal_participant_id.is_not(None),
-    )
-    attended_ids = set(db.execute(att_stmt).scalars().all())
+    activity_codes, employees, proposals = [], [], []
+    attended_ids = set()
+    if draft is None:
+        activity_codes = [
+            code for code in _attendance_activity_codes(db)
+            if not code.assigned_proposal_ids or s.proposal_id in code.assigned_proposal_ids
+            or (not s.proposal_id and code.proposal_id is None)
+        ]
+        employees = db.execute(
+            select(Employee).where(Employee.is_active == True).order_by(Employee.full_name)  # noqa: E712
+        ).scalars().all()
+        proposals = db.execute(select(Proposal).order_by(Proposal.code)).scalars().all()
+        attended_ids = set(db.scalars(select(Attendance.proposal_participant_id).where(
+            Attendance.session_id == session_id,
+            Attendance.attended == True,  # noqa: E712
+            Attendance.proposal_participant_id.is_not(None),
+        )))
 
     list_query_params = {
         "control_number": control_number or "",
@@ -2564,6 +2566,8 @@ def _render_open_session(
             "msg": msg,
             "back_to_list_url": back_to_list_url,
             "edit_form": edit_form or {},
+            "is_draft": draft is not None,
+            "draft_minutes": draft_minutes,
             "open_edit_session_form": open_edit_session_form,
         },
     )
@@ -2720,77 +2724,40 @@ def create_session_ui(
     employee_id: int = Form(...),
     proposal_id: int | None = Form(default=None),
     hours_minutes: float | None = Form(default=None),
+    confirm_attendance: bool = Form(default=False),
+    present: list[int] | None = Form(default=None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
+    # Both the preview and the final POST recheck the form against current permissions.
+    def form_error(message: str):
+        return _render_listado_selector(
+            request=request, db=db, current_user=current_user,
+            residential_id=str(residential_id) if residential_id else None, msg=message,
+            create_form={
+                "session_date": session_date,
+                "activity_code_id": activity_code_id,
+                "employee_id": employee_id,
+                "proposal_id": proposal_id,
+                "hours_minutes": hours_minutes,
+            },
+        )
+
     parsed_session_date, session_date_error = _validate_session_date(session_date)
     if session_date_error:
-        return _render_listado_selector(
-            request=request,
-            db=db,
-            current_user=current_user,
-            residential_id=str(residential_id) if residential_id else None,
-            msg=session_date_error,
-            create_form={
-                "session_date": session_date,
-                "activity_code_id": activity_code_id,
-                "employee_id": employee_id,
-                "proposal_id": proposal_id,
-                "hours_minutes": hours_minutes,
-            },
-        )
-
-    proposal = None
-    if proposal_id:
-        proposal = db.get(Proposal, proposal_id)
-        if not proposal:
-            return _redirect_with_msg("/ui/listado", "Error: La propuesta seleccionada no existe.")
-        redirect = _redirect_if_proposal_finalized(
-            proposal,
-            "/ui/listado",
-            "Error: La propuesta seleccionada está finalizada y no permite crear sesiones.",
-        )
-        if redirect:
-            return redirect
-        try:
-            require_session_date_in_open_period(
-                proposal,
-                parsed_session_date,
-                message=f"Error: La propuesta seleccionada tiene periodos cerrados hasta {proposal_locked_through_label(proposal)} y no permite crear sesiones en ese rango.",
-            )
-        except HTTPException as exc:
-            return _render_listado_selector(
-                request=request,
-                db=db,
-                current_user=current_user,
-                residential_id=str(residential_id) if residential_id else None,
-                msg=str(exc.detail),
-                create_form={
-                    "session_date": session_date,
-                    "activity_code_id": activity_code_id,
-                    "employee_id": employee_id,
-                    "proposal_id": proposal_id,
-                    "hours_minutes": hours_minutes,
-                },
-            )
-
+        return form_error(session_date_error)
+    if not proposal_id:
+        return form_error("Error: Selecciona una propuesta para poder marcar la asistencia.")
+    proposal = db.get(Proposal, proposal_id)
+    if not proposal:
+        return form_error("Error: La propuesta seleccionada no existe.")
+    if is_proposal_finalized(proposal):
+        return form_error("Error: La propuesta seleccionada está finalizada y no permite crear sesiones.")
     try:
         require_session_date_not_future(parsed_session_date)
+        require_session_date_in_open_period(proposal, parsed_session_date)
     except HTTPException as exc:
-        return _render_listado_selector(
-            request=request,
-            db=db,
-            current_user=current_user,
-            residential_id=str(residential_id) if residential_id else None,
-            msg=str(exc.detail),
-            create_form={
-                "session_date": session_date,
-                "activity_code_id": activity_code_id,
-                "employee_id": employee_id,
-                "proposal_id": proposal_id,
-                "hours_minutes": hours_minutes,
-            },
-        )
+        return form_error(str(exc.detail))
 
     activity_code = db.get(ActivityCode, activity_code_id)
     if not activity_code:
@@ -2817,20 +2784,28 @@ def create_session_ui(
         session_date=parsed_session_date,
         activity_code_id=activity_code_id,
         employee_id=employee_id,
-        proposal_id=proposal.proposal_id if proposal else None,
+        proposal_id=proposal.proposal_id,
         hours=_hours_from_minutes(hours_minutes),
         residential_id=record_residential_id,
         created_by_user_id=current_user.user_id,
     )
 
-    change_months(db, current_user, [(s.proposal_id, s.residential_id, s.session_date)], reason="Se creó una actividad")
-    db.add(s)
-    db.flush()
-    persist_session_control_number(db, s, record_residential.code)
-    db.commit()
-    db.refresh(s)
+    error = None
+    if confirm_attendance:
+        try:
+            stage_session_attendance(db, s, current_user, present or [], residential_code=record_residential.code)
+        except HTTPException as exc:
+            db.rollback()
+            error = f"Error: {exc.detail}"
+        else:
+            db.commit()
+            return _redirect_with_msg(f"/ui/listado/{s.session_id}", "Sesión y asistencia guardadas exitosamente.")
 
-    return _redirect_with_msg(f"/ui/listado/{s.session_id}", "Sesión creada exitosamente.")
+    # This transient object never enters the database when the user leaves the preview.
+    return _render_open_session(
+        request, None, db, current_user, draft=s, draft_minutes=hours_minutes,
+        residential_id=str(record_residential_id), msg=error,
+    )
 
 
 # ============================================================
@@ -2854,78 +2829,19 @@ def open_session(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    s = db.get(ActivitySession, session_id)
-    if not s:
-        raise HTTPException(status_code=404, detail="Sesión no encontrada.")
-
-    _check_session_access(s, current_user, request)
-
-    activity_code = db.get(ActivityCode, s.activity_code_id)
-    employee = db.get(Employee, s.employee_id)
-    proposal = db.get(Proposal, s.proposal_id) if s.proposal_id else None
-    proposal_is_finalized = is_proposal_finalized(proposal)
-
-    activity_codes = _load_activity_codes_for_proposal(db, s.proposal_id, active_only=True)
-    employees = db.execute(
-        select(Employee).where(Employee.is_active == True).order_by(Employee.full_name)  # noqa: E712
-    ).scalars().all()
-    proposals = db.execute(select(Proposal).order_by(Proposal.code)).scalars().all()
-
-    proposal_participant_rows = _load_session_proposal_participants(db, s, current_user)
-
-    att_stmt = select(Attendance.proposal_participant_id).where(
-        Attendance.session_id == session_id,
-        Attendance.attended == True,
-        Attendance.proposal_participant_id.is_not(None),
-    )
-    attended_ids = set(db.execute(att_stmt).scalars().all())
-
-    list_query_params = {
-        "control_number": control_number or "",
-        "residential_id": residential_id or "",
-        "proposal_id": proposal_id or "",
-        "month": month or "",
-        "year": year or "",
-        "from_date": from_date or "",
-        "to_date": to_date or "",
-        "page": page or "",
-        "per_page": per_page or "",
-    }
-    list_query_string = urlencode({k: v for k, v in list_query_params.items() if v not in (None, "")})
-    back_to_list_url = f"/ui/listado?{list_query_string}" if list_query_string else "/ui/listado"
-    session_date_min, session_date_max = _session_date_bounds()
-
-    return templates.TemplateResponse(
-        request=request,
-        name="ui/listado.html",
-        context={
-            "request": request,
-            "session": s,
-            "activity_code": activity_code,
-            "employee": employee,
-            "proposal": proposal,
-            "proposal_is_finalized": proposal_is_finalized,
-            "activity_codes": activity_codes,
-            "employees": employees,
-            "proposals": proposals,
-            "proposal_participant_rows": proposal_participant_rows,
-            "attendance_age_range_options": ATTENDANCE_AGE_RANGE_OPTIONS,
-            "attended_ids": attended_ids,
-            "current_user": current_user,
-            "phase2_expediente_enabled": settings.PHASE2_EXPEDIENTE_ENABLED,
-            "years": list(range(MIN_REPORTING_YEAR, date.today().year + 1)),
-            "session_date_min": session_date_min.isoformat(),
-            "session_date_max": session_date_max.isoformat(),
-            "msg": msg,
-            "back_to_list_url": back_to_list_url,
-        },
+    return _render_open_session(
+        request, session_id, db, current_user,
+        control_number=control_number, residential_id=residential_id, from_date=from_date,
+        to_date=to_date, proposal_id=proposal_id, month=month, year=year,
+        page=page, per_page=per_page, msg=msg,
     )
 
 
 @router.post("/listado/{session_id}")
-async def save_attendance(
+def save_attendance(
     session_id: int,
     request: Request,
+    present: list[int] | None = Form(default=None),
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
@@ -2952,106 +2868,11 @@ async def save_attendance(
     except HTTPException as exc:
         return _redirect_with_msg(f"/ui/listado/{session_id}", str(exc.detail))
 
-    if not s.proposal_id:
-        return _redirect_with_msg(
-            f"/ui/listado/{session_id}",
-            "Error: Esta fase solo permite guardar asistencias nuevas usando participantes operativos de sesiones con propuesta.",
-        )
-
-    existing_locked_inactive_ids = set(
-        db.execute(
-            select(Attendance.proposal_participant_id)
-            .join(
-                ProposalParticipant,
-                ProposalParticipant.proposal_participant_id == Attendance.proposal_participant_id,
-            )
-            .where(
-                Attendance.session_id == session_id,
-                Attendance.attended == True,  # noqa: E712
-                Attendance.proposal_participant_id.is_not(None),
-                ProposalParticipant.is_active == False,  # noqa: E712
-            )
-        ).scalars().all()
-    )
-
-    form = await request.form()
-    present = [int(v) for v in form.getlist("present")]
-    present_ids = list(dict.fromkeys(present + list(existing_locked_inactive_ids)))
-
-    if present_ids:
-        pp_stmt = select(ProposalParticipant).where(
-            ProposalParticipant.proposal_participant_id.in_(present_ids)
-        )
-        if s.residential_id is not None:
-            pp_stmt = pp_stmt.where(ProposalParticipant.residential_id == s.residential_id)
-
-        selected_participants = db.execute(pp_stmt).scalars().all()
-        selected_map = {
-            p.proposal_participant_id: p
-            for p in selected_participants
-        }
-
-        missing_ids = [pid for pid in present_ids if pid not in selected_map]
-        if missing_ids:
-            return _redirect_with_msg(
-                f"/ui/listado/{session_id}",
-                "Error: No tienes permiso para registrar asistencia para uno o más participantes operativos.",
-            )
-
-        invalid_proposal_ids = [
-            pid for pid, proposal_participant in selected_map.items()
-            if proposal_participant.proposal_id != s.proposal_id
-        ]
-        if invalid_proposal_ids:
-            return _redirect_with_msg(
-                f"/ui/listado/{session_id}",
-                "Error: Uno o más participantes operativos no pertenecen a la propuesta de esta sesión.",
-            )
-
-        if any(not eligible_on_date(record, s.session_date) for record in selected_map.values()):
-            return _redirect_with_msg(f"/ui/listado/{session_id}",
-                                      "Error: El participante no pertenecía a este residencial en la fecha de la sesión.")
-
-        inactive_ids = [
-            pid for pid, proposal_participant in selected_map.items()
-            if not bool(getattr(proposal_participant, "is_active", False))
-        ]
-        newly_selected_inactive_ids = [
-            pid for pid in inactive_ids
-            if pid not in existing_locked_inactive_ids
-        ]
-        if newly_selected_inactive_ids:
-            return _redirect_with_msg(
-                f"/ui/listado/{session_id}",
-                "Error: No se puede registrar asistencia para participantes operativos inactivos.",
-            )
-
-    change_months(db, current_user, [(s.proposal_id, s.residential_id, s.session_date)], reason="Se guardaron asistencias")
-    db.execute(
-        delete(Attendance).where(Attendance.session_id == session_id)
-    )
-
-    legacy_participant_map: dict[int, int | None] = {}
-    if present_ids:
-        person_rows = db.execute(
-            select(ProposalParticipant.proposal_participant_id, Person.legacy_participant_id)
-            .join(Person, Person.person_id == ProposalParticipant.person_id)
-            .where(ProposalParticipant.proposal_participant_id.in_(present_ids))
-        ).all()
-        legacy_participant_map = {
-            proposal_participant_id: legacy_participant_id
-            for proposal_participant_id, legacy_participant_id in person_rows
-        }
-
-    for proposal_participant_id in present_ids:
-        att = Attendance(
-            participant_id=legacy_participant_map.get(proposal_participant_id),
-            proposal_participant_id=proposal_participant_id,
-            session_id=session_id,
-            attended=True,
-            marked_by=current_user.username,
-        )
-        db.add(att)
+    try:
+        stage_session_attendance(db, s, current_user, present or [])
+    except HTTPException as exc:
+        db.rollback()
+        return _redirect_with_msg(f"/ui/listado/{session_id}", f"Error: {exc.detail}")
 
     db.commit()
 
@@ -3073,31 +2894,8 @@ def clear_attendance(
         raise HTTPException(status_code=403, detail="Acceso denegado.")
 
     _check_session_access(s, current_user, request)
-    lock_residential(db, s.residential_id)
-    db.refresh(s)
-
-    try:
-        require_session_proposal_not_finalized(
-            db,
-            s,
-            message="Error: La propuesta de esta sesión está finalizada y no permite eliminar asistencias.",
-        )
-        proposal = db.get(Proposal, s.proposal_id) if s.proposal_id else None
-        require_session_date_in_open_period(
-            proposal,
-            s.session_date,
-            message=f"Error: La propuesta de esta sesión tiene periodos cerrados hasta {proposal_locked_through_label(proposal)} y no permite eliminar asistencias de ese periodo.",
-        )
-    except HTTPException as exc:
-        return _redirect_with_msg(f"/ui/listado/{session_id}", str(exc.detail))
-
-    change_months(db, current_user, [(s.proposal_id, s.residential_id, s.session_date)], reason="Se eliminaron asistencias")
-    db.execute(
-        delete(Attendance).where(Attendance.session_id == session_id)
-    )
-    db.commit()
-
-    return _redirect_with_msg(f"/ui/listado/{session_id}", "Asistencias eliminadas exitosamente.")
+    # Old tabs may still post this action. Never leave a saved session without marks.
+    return _redirect_with_msg(f"/ui/listado/{session_id}", f"Error: {ATTENDANCE_REQUIRED}")
 
 
 @router.post("/listado/{session_id}/edit")

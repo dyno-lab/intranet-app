@@ -6,6 +6,7 @@ from datetime import date
 from app.api.deps import get_db
 from app.core.auth import get_current_user
 from app.core.proposal_guard import require_proposal_id_not_finalized
+from app.core.period_guard import require_session_date_in_open_period, require_session_date_not_future
 from app.core.record_identifiers import normalized_residential_code
 from app.core.residential_scope import (
     has_global_residential_access,
@@ -16,12 +17,10 @@ from app.core.session_rules import require_activity_code_allowed_for_proposal
 from app.models.activity_session import ActivitySession
 from app.models.activity_code import ActivityCode
 from app.models.employee import Employee
-from app.models.proposal import Proposal
 from app.models.residential import Residential
 from app.models.user import User
 from app.schemas.session import SessionCreate, SessionOut
-from app.services.session_control_numbers import persist_session_control_number
-from app.services.monthly_attendance import change_months
+from app.services.session_attendance import stage_session_attendance
 
 router = APIRouter()
 
@@ -61,15 +60,12 @@ def create_session(
     if not emp:
         raise HTTPException(status_code=404, detail="employee_id no existe")
 
-    if payload.proposal_id:
-        proposal = db.get(Proposal, payload.proposal_id)
-        if not proposal:
-            raise HTTPException(status_code=404, detail="proposal_id no existe")
-        require_proposal_id_not_finalized(
-            db,
-            payload.proposal_id,
-            message="La propuesta está finalizada y no permite crear sesiones.",
-        )
+    proposal = require_proposal_id_not_finalized(
+        db, payload.proposal_id,
+        message="La propuesta está finalizada y no permite crear sesiones.",
+    )
+    require_session_date_in_open_period(proposal, payload.session_date)
+    require_session_date_not_future(payload.session_date)
 
     require_activity_code_allowed_for_proposal(
         db,
@@ -90,14 +86,12 @@ def create_session(
         raise HTTPException(status_code=409, detail="El residencial activo no tiene un código válido.")
 
     obj = ActivitySession(
-        **payload.model_dump(),
+        **payload.model_dump(exclude={"proposal_participant_ids"}),
         residential_id=record_residential_id,
         created_by_user_id=current_user.user_id,
     )
-    change_months(db, current_user, [(obj.proposal_id, obj.residential_id, obj.session_date)], reason="Se creó una actividad")
-    db.add(obj)
-    db.flush()
-    persist_session_control_number(db, obj, residential_code)
+    stage_session_attendance(db, obj, current_user, payload.proposal_participant_ids,
+                             residential_code=residential_code)
     db.commit()
     db.refresh(obj)
     return obj

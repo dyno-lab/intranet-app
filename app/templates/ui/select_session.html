@@ -170,9 +170,9 @@
           </div>
 
           <div class="col-xl-3 col-lg-4 col-md-6 attendance-create-form__field">
-            <label class="form-label">Propuesta</label>
-            <select class="form-select" name="proposal_id" id="proposal_id_select">
-              <option value="">Sin propuesta</option>
+            <label class="form-label" for="proposal_id_select">Propuesta *</label>
+            <select class="form-select" name="proposal_id" id="proposal_id_select" required>
+              <option value="">Selecciona...</option>
               {% for proposal in proposals if proposal.is_active %}
                 <option value="{{ proposal.proposal_id }}" data-status="{{ proposal.status }}" data-locked-through="{{ proposal.locked_through_year or '' }}-{{ proposal.locked_through_month or '' }}" {% if create_form.get('proposal_id') == proposal.proposal_id %}selected{% endif %}>{{ proposal.code }} - {{ proposal.name }}</option>
               {% endfor %}
@@ -187,7 +187,7 @@
                 <option value="{{ c.activity_code_id }}" data-proposal-id="{{ c.proposal_id or '' }}" data-proposal-ids="{{ c.assigned_proposal_ids | join(',') }}" {% if create_form.get('activity_code_id') == c.activity_code_id %}selected{% endif %}>{{ c.code }} - {{ c.description }}</option>
               {% endfor %}
             </select>
-            <div class="form-text">Si eliges una propuesta, solo verás sus actividades. Si no eliges propuesta, solo verás actividades globales. No se permiten fechas futuras.</div>
+            <div class="form-text">Elige la propuesta para ver sus actividades y marcar la asistencia.</div>
           </div>
 
           <div class="col-xl-2 col-lg-4 col-md-6 attendance-create-form__field">
@@ -212,7 +212,8 @@
           </div>
 
           <div class="col-xl-3 col-lg-4 col-md-6 d-grid attendance-create-form__submit">
-            <button class="btn btn-success w-100 attendance-submit-btn" id="create-session-btn" data-requires-residential="{{ 'true' if is_admin_or_supervisor_view and not selected_residential_id else 'false' }}" {% if is_admin_or_supervisor_view and not selected_residential_id %}disabled{% endif %}>Crear y Abrir Sesión</button>
+            <button class="btn btn-success w-100 attendance-submit-btn" id="create-session-btn" data-requires-residential="{{ 'true' if is_admin_or_supervisor_view and not selected_residential_id else 'false' }}" {% if is_admin_or_supervisor_view and not selected_residential_id %}disabled{% endif %}>Continuar a asistencia</button>
+            <div class="form-text">La sesión se creará al guardar al menos una asistencia.</div>
           </div>
         </form>
       </div>
@@ -276,8 +277,8 @@
                 </td>
                 <td>{{ s.code }}</td>
                 <td>
-                  <span title="{{ s.description }}">
-                    {{ s.description[:120] }}{% if s.description and s.description|length > 120 %}...{% endif %}
+                  <span title="{{ s.description or '' }}">
+                    {{ (s.description or '')[:120] }}{% if s.description and s.description|length > 120 %}...{% endif %}
                   </span>
                 </td>
                 <td>{{ s.participation_count }}</td>
@@ -417,9 +418,8 @@
         option.hidden = false;
         return;
       }
-      const optionProposal = option.dataset.proposalId || '';
       const optionProposals = (option.dataset.proposalIds || '').split(',').filter(Boolean);
-      const allowed = selectedProposal ? optionProposals.includes(selectedProposal) : optionProposal === '';
+      const allowed = selectedProposal && (!optionProposals.length || optionProposals.includes(selectedProposal));
       option.hidden = !allowed;
       if (!allowed && option.selected) {
         activitySelect.value = '';
@@ -432,7 +432,7 @@
       createBtn.disabled = !!isFinalized || missingResidential;
       createBtn.textContent = isFinalized
         ? 'Propuesta finalizada (solo lectura)'
-        : (missingResidential ? 'Selecciona un residencial' : 'Crear y Abrir Sesión');
+        : (missingResidential ? 'Selecciona un residencial' : 'Continuar a asistencia');
     }
   }
 
