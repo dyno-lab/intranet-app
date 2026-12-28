@@ -35,8 +35,8 @@ def _positive_goal(value: str | int | None, label: str, *, required: bool = Fals
     return int(value)
 
 
-def _goal_values(goal_type: str, goal_value: str | int | None,
-                 period_goal_value: str | int | None, goal_is_active: bool) -> dict:
+def goal_values(goal_type: str, goal_value: str | int | None,
+                period_goal_value: str | int | None, goal_is_active: bool) -> dict:
     if goal_type not in dict(GOAL_TYPE_OPTIONS):
         raise ValueError("Seleccione un tipo de meta válido.")
     # Each activity belongs to one program; a period goal is its total for the fiscal year.
@@ -70,6 +70,15 @@ def _text(value: str | None, label: str, limit: int, *, required: bool = True) -
     if len(clean) > limit:
         raise ValueError(f"{label} permite hasta {limit} caracteres.")
     return clean or None
+
+
+def activity_fields(code: str, description: str | None) -> tuple[str, str, str | None]:
+    """The catalog and Excel imports use the same per-program code key."""
+    code = _text(code, "Código de actividad", 50)
+    key = code.upper()
+    if len(key) > 50:
+        raise ValueError("El código normalizado de actividad permite hasta 50 caracteres.")
+    return code, key, _text(description, "Descripción", 255, required=False)
 
 
 def _locked_fiscal_year(db: Session, fiscal_year_id: int) -> CPFiscalYear | None:
@@ -111,18 +120,14 @@ def create_activity(db: Session, *, program_id: int, code: str, description: str
                     fiscal_year_ids: Iterable[int], goal_type: str = "none", goal_value: str | int | None = None,
                     period_goal_value: str | int | None = None, goal_is_active: bool = True,
                     allows_session_detail: bool = False) -> CPActivity:
-    goals = _goal_values(goal_type, goal_value, period_goal_value, goal_is_active)
+    goals = goal_values(goal_type, goal_value, period_goal_value, goal_is_active)
     _program(db, program_id)
     years = sorted(set(fiscal_year_ids))
     if not years:
         raise ValueError("Seleccione al menos un año fiscal abierto para la actividad.")
     for year_id in years:
         require_open_fiscal_year(db, year_id, program_id)
-    code = _text(code, "Código de actividad", 50)
-    key = code.upper()
-    if len(key) > 50:
-        raise ValueError("El código normalizado de actividad permite hasta 50 caracteres.")
-    description = _text(description, "Descripción", 255, required=False)
+    code, key, description = activity_fields(code, description)
     if db.scalar(select(CPActivity.activity_id).where(CPActivity.program_id == program_id, CPActivity.code_key == key)) is not None:
         raise ValueError("Ya existe una actividad con ese código en el programa. Asóciela al año fiscal.")
     activity = CPActivity(program_id=program_id, code=code, code_key=key, description=description,
@@ -169,11 +174,7 @@ def update_activity(db: Session, *, activity_id: int, program_id: int,
                     allows_session_detail: bool | None = None) -> CPActivity:
     _program(db, program_id)
     activity = _lock_activity_years(db, activity_id, program_id)
-    code = _text(code, "Código de actividad", 50)
-    key = code.upper()
-    if len(key) > 50:
-        raise ValueError("El código normalizado de actividad permite hasta 50 caracteres.")
-    description = _text(description, "Descripción", 255, required=False)
+    code, key, description = activity_fields(code, description)
     if db.scalar(select(CPActivity.activity_id).where(
         CPActivity.program_id == program_id, CPActivity.code_key == key,
         CPActivity.activity_id != activity_id,
@@ -190,7 +191,7 @@ def update_activity(db: Session, *, activity_id: int, program_id: int,
 def update_activity_year(db: Session, *, activity_id: int, program_id: int, fiscal_year_id: int,
                          active: bool, goal_type: str = "none", goal_value: str | int | None = None,
                          period_goal_value: str | int | None = None, goal_is_active: bool = True) -> CPFiscalActivity:
-    goals = _goal_values(goal_type, goal_value, period_goal_value, goal_is_active)
+    goals = goal_values(goal_type, goal_value, period_goal_value, goal_is_active)
     association = set_activity_active(db, activity_id=activity_id, program_id=program_id,
                                       fiscal_year_id=fiscal_year_id, active=active)
     for key, value in goals.items():

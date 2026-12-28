@@ -1,0 +1,70 @@
+{% extends "community/_base.html" %}
+{% block title %}Revisar actividades · Comunidad y Prevención{% endblock %}
+{% block content %}
+{% set back = '/community/activities?program_id=' ~ target.program_id ~ '&fiscal_year_id=' ~ target.fiscal_year_id ~ '#importar-actividades' %}
+<section class="community-hero">
+  <a class="link-success text-decoration-none" href="{{ back }}"><i class="bi bi-arrow-left me-1" aria-hidden="true"></i> Volver a Actividades</a>
+  <h1 class="mt-3">Revisar importación de actividades</h1>
+  <p class="mb-1"><strong>Programa</strong> · {{ target.program_label }}</p>
+  <p class="mb-0"><strong>Año fiscal</strong> · {{ target.year_label }}</p>
+</section>
+<section class="card mb-4" aria-labelledby="import-summary">
+  <div class="card-header"><h2 id="import-summary" class="h5 mb-0">Resumen de la vista previa</h2></div>
+  <div class="card-body">
+    <dl class="row row-cols-2 row-cols-md-5 g-3 mb-3">
+      {% for label, amount, tone in [('Filas leídas', rows|length, 'dark'), ('Nuevas', counts.new, 'success'),
+                                    ('Por asociar', counts.associate, 'success'), ('Ya registradas', counts.skip, 'secondary'),
+                                    ('Con errores', counts.error, 'danger' if counts.error else 'secondary')] %}
+      <div class="col"><dt class="small text-secondary">{{ label }}</dt><dd class="fs-3 fw-bold text-{{ tone }} mb-0">{{ amount }}</dd></div>
+      {% endfor %}
+    </dl>
+    {% if counts.error %}
+    <div class="alert alert-danger mb-3" role="alert">No se guardó ninguna actividad. Las filas con errores aparecen primero. Corríjalas en Excel y vuelva a cargar el archivo.</div>
+    <a href="{{ back }}" class="btn btn-outline-primary">Cargar archivo corregido</a>
+    {% elif preview_token %}
+    <p>Las actividades existentes se asociarán al año seleccionado sin modificar otros años. Las ya registradas se omitirán.</p>
+    <form method="post" action="/community/activities/import/confirm" class="d-flex flex-wrap gap-2 align-items-center">
+      <input type="hidden" name="token" value="{{ csrf_token }}">
+      <input type="hidden" name="program_id" value="{{ target.program_id }}">
+      <input type="hidden" name="fiscal_year_id" value="{{ target.fiscal_year_id }}">
+      <input type="hidden" name="preview_token" value="{{ preview_token }}">
+      <button class="btn btn-primary" type="submit"><i class="bi bi-check2-circle me-1" aria-hidden="true"></i> Confirmar importación ({{ counts.new + counts.associate }})</button>
+      <a class="btn btn-outline-secondary" href="{{ back }}">Cancelar</a>
+      <span class="small text-secondary">La vista previa vence en 15 minutos.</span>
+    </form>
+    {% else %}
+    <p class="mb-0" role="status">Todas las actividades ya están registradas en este año fiscal. No hay cambios por guardar.</p>
+    {% endif %}
+  </div>
+</section>
+{% set states = {'new': ('Nueva', 'success'), 'associate': ('Por asociar', 'primary'), 'skip': ('Ya registrada', 'secondary'), 'error': ('Revisar', 'danger')} %}
+<section class="card mb-4" aria-labelledby="activity-detail">
+  <div class="card-header"><h2 class="h5 mb-0" id="activity-detail">Detalle por fila de Excel</h2></div>
+  <div class="table-responsive">
+    <table class="table table-hover align-middle mb-0 small" aria-labelledby="activity-detail">
+      <thead><tr>
+        <th scope="col" class="ps-3">Fila</th><th scope="col">Actividad</th><th scope="col">Tipo de meta</th>
+        <th scope="col" class="text-end">Mensual</th><th scope="col" class="text-end">Total del período</th>
+        <th scope="col">Meta activa</th><th scope="col">Detalle en Asistencias</th><th scope="col" class="pe-3">Resultado</th>
+      </tr></thead>
+      <tbody>
+      {% for row in rows %}
+        {% set label, tone = states[row.action] %}
+        <tr {% if row.errors %}class="table-danger"{% endif %}>
+          <th class="ps-3" scope="row">{{ row.number }}</th>
+          <td class="text-break"><strong>{{ row.values[0] or '—' }}</strong>{% if row.values[1] %}<div>{{ row.values[1] }}</div>{% endif %}</td>
+          {% for value in row.values[2:] %}<td class="text-break {{ 'text-end' if loop.index in (2, 3) }}">{{ value or '—' }}</td>{% endfor %}
+          <td class="pe-3"><span class="badge text-bg-{{ tone }}">{{ label }}</span></td>
+        </tr>
+        {% if row.errors %}
+        <tr class="table-danger"><td colspan="8" class="px-3">
+          <ul class="mb-0">{% for error in row.errors %}<li>{{ error }}</li>{% endfor %}</ul>
+        </td></tr>
+        {% endif %}
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+<a class="btn btn-outline-primary" href="{{ back }}">Volver a Actividades</a>
+{% endblock %}

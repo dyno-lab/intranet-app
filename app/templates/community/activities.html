@@ -55,10 +55,34 @@
       </select>
     </div>
     <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit"><i class="bi bi-arrow-clockwise" aria-hidden="true"></i> Cargar</button></div>
+    <div class="col-12 form-text" id="activity-import-help" {% if year %}hidden{% endif %}>Para importar actividades desde Excel, seleccione un programa y un año fiscal abierto y pulse «Cargar».</div>
   </form>
 </div></section>
 {% if program_id %}
 {% if year and not editable %}<div class="alert alert-info">Este año fiscal está cerrado o inactivo. Puede consultar su configuración; para modificarla debe reabrirlo.</div>{% endif %}
+{% if year and editable %}
+<section class="card mb-4" id="importar-actividades" aria-labelledby="activity-import-title">
+  <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <h2 class="h5 mb-0" id="activity-import-title"><i class="bi bi-file-earmark-excel text-success me-1" aria-hidden="true"></i> Importar actividades</h2>
+    <a class="btn btn-outline-primary btn-sm" href="/community/activities/import/template?program_id={{ program_id }}&amp;fiscal_year_id={{ year.fiscal_year_id }}">
+      <i class="bi bi-download me-1" aria-hidden="true"></i> Descargar plantilla Excel
+    </a>
+  </div>
+  <div class="card-body">
+    <form method="post" action="/community/activities/import/preview" enctype="multipart/form-data" class="row g-2 align-items-end">
+      {{ context_fields(year.fiscal_year_id) }}
+      <div class="col-lg">
+        <label for="activity-excel" class="form-label">Plantilla de <strong>{{ program.code }}</strong> · {{ year.display_name }}</label>
+        <input id="activity-excel" class="form-control" name="file" type="file" accept=".xlsx" aria-describedby="activity-excel-help" required>
+      </div>
+      <div class="col-lg-auto">
+        <button type="submit" class="btn btn-primary"><i class="bi bi-search me-1" aria-hidden="true"></i> Revisar archivo</button>
+      </div>
+    </form>
+    <p class="form-text mb-0" id="activity-excel-help">Use la plantilla de este programa y año fiscal. Puede revisar hasta {{ import_limit }} actividades por archivo (.xlsx, máximo 2 MB) antes de confirmar.</p>
+  </div>
+</section>
+{% endif %}
 {% if editable and open_years %}
 <section class="card mb-4"><div class="card-header"><h2 class="h5 mb-0">Crear actividad</h2></div><div class="card-body">
   <form method="post" action="/community/activities" class="row g-3">
@@ -165,5 +189,5 @@
 {% endblock %}
 {% block scripts %}
 <script src="/static/js/community-period-select.js"></script>
-<script src="/static/js/community-activities.js"></script>
+<script src="/static/js/community-activities.js?v=excel1"></script>
 {% endblock %}

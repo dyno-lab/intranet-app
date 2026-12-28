@@ -4,8 +4,8 @@ from __future__ import annotations
 from datetime import date
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import RedirectResponse
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import RedirectResponse, Response
 from app.helpers.community_templates import templates
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
@@ -21,6 +21,9 @@ from app.services.community_activity import (
     set_activity_active, unassign_adm_activity, update_adm_service_type,
     GOAL_TYPE_OPTIONS, format_goal, update_activity, update_activity_year, unassociate_activity, delete_activity,
 )
+from app.services.community_activity_excel import ImportTarget, MAX_BYTES, WorkbookError, download_template, read_activity_rows
+from app.services.community_activity_import import confirm_import, preview_token, review_rows
+from app.services.community_activity_template import MAX_ROWS
 
 router = APIRouter(prefix="/community", tags=["community-configuration"])
 
@@ -100,6 +103,7 @@ def activities(request: Request, program_id: int | None = None, fiscal_year_id: 
                          "unassigned_years": [fiscal for fiscal in years if fiscal.fiscal_year_id not in linked
                                               and fiscal.is_active and fiscal.status == "active"]})
     return _render(request, "activities", context, years=years, choices=choices, program_id=program_id, year=year,
+                   import_limit=MAX_ROWS, program=next((p for p in context.visible_programs if p.program_id == program_id), None),
                    rows=rows, available=available, goal_options=GOAL_TYPE_OPTIONS, format_goal=format_goal,
                    editable=not year or bool(year.is_active and year.status == "active"),
                    open_years=[fiscal for fiscal in years if fiscal.is_active and fiscal.status == "active"])
@@ -139,6 +143,69 @@ def add_activity_year(request: Request, token: str = Form(...), program_id: int 
     return _save(db, lambda: associate_activity(db, activity_id=activity_id, program_id=program_id, fiscal_year_id=fiscal_year_id),
                  page="activities", program_id=program_id, fiscal_year_id=fiscal_year_id,
                  message="Actividad asociada al año fiscal.")
+
+
+def _import_target(db, context, program_id, fiscal_year_id):
+    _, _, _, year = _selection(db, context, program_id, fiscal_year_id)
+    if not year.is_active or year.status != "active":
+        raise WorkbookError("Seleccione un año fiscal abierto para importar actividades.")
+    program = next(p for p in context.visible_programs if p.program_id == program_id)
+    return ImportTarget.for_program(program, year)
+
+
+@router.get("/activities/import/template")
+def activity_template(program_id: int, fiscal_year_id: int, db: Session = Depends(get_db),
+                      context: CommunityContext = Depends(require_community_admin)):
+    try:
+        target = _import_target(db, context, program_id, fiscal_year_id)
+    except WorkbookError as exc:
+        return _redirect("activities", program_id, fiscal_year_id, error=str(exc))
+    return Response(download_template(target, date.today()),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{target.filename}"',
+                             "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.post("/activities/import/preview")
+def preview_activities(request: Request, token: str = Form(...), program_id: int = Form(...),
+                       fiscal_year_id: int = Form(...), file: UploadFile = File(...),
+                       db: Session = Depends(get_db), context: CommunityContext = Depends(require_community_admin)):
+    validate_csrf(request, token)
+    try:
+        target = _import_target(db, context, program_id, fiscal_year_id)
+        if not (file.filename or "").lower().endswith(".xlsx"):
+            raise WorkbookError("Seleccione la plantilla de actividades en formato Excel (.xlsx).")
+        rows = read_activity_rows(file.file.read(MAX_BYTES + 1), target)
+    except WorkbookError as exc:
+        return _redirect("activities", program_id, fiscal_year_id, error=str(exc))
+    counts = review_rows(db, target, rows)
+    ticket = preview_token(target, rows, context.user.user_id, token)
+    if counts["error"]:
+        rows.sort(key=lambda row: not row.errors)
+    return _render(request, "activity_import", context, target=target, rows=rows,
+                   counts=counts, preview_token=ticket)
+
+
+@router.post("/activities/import/confirm")
+def import_activities(request: Request, token: str = Form(...), program_id: int = Form(...),
+                      fiscal_year_id: int = Form(...), preview_token: str = Form(...),
+                      db: Session = Depends(get_db), context: CommunityContext = Depends(require_community_admin)):
+    validate_csrf(request, token)
+    require_programs(context, [program_id])
+    try:
+        counts = confirm_import(db, program_id=program_id, fiscal_year_id=fiscal_year_id,
+                                user_id=context.user.user_id, csrf=token, ticket=preview_token)
+        db.commit()
+    except ValueError as exc:
+        db.rollback()
+        return _redirect("activities", program_id, fiscal_year_id, error=str(exc))
+    except IntegrityError:
+        db.rollback()
+        return _redirect("activities", program_id, fiscal_year_id,
+                         error="No se guardó ninguna actividad. Revise los códigos y vuelva a cargar el archivo.")
+    return _redirect("activities", program_id, fiscal_year_id,
+                     message=f"Importación completada. Nuevas: {counts['new']} · Asociadas: {counts['associate']} · "
+                             f"Ya registradas sin cambios: {counts['skip']}.")
 
 
 @router.post("/activities/{activity_id}/state")

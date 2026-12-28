@@ -1,4 +1,20 @@
 (() => {
+  // The import panel always belongs to the selection loaded on the server.
+  const panel = document.getElementById('importar-actividades');
+  if (panel) {
+    const program = document.getElementById('activity-program');
+    const year = document.getElementById('activity-year');
+    const loaded = panel.querySelector('form').elements;
+    const refresh = () => {
+      const changed = program.value !== loaded.program_id.value || year.value !== loaded.fiscal_year_id.value;
+      panel.hidden = changed;
+      document.getElementById('activity-import-help').hidden = !changed;
+    };
+    program.addEventListener('change', refresh);
+    year.addEventListener('change', refresh);
+    window.addEventListener('pageshow', refresh);
+    refresh();
+  }
   document.querySelectorAll('.community-goal-fields').forEach((fields) => {
     const type = fields.querySelector('[data-goal-type]');
     const monthly = fields.querySelector('[data-monthly-field]');
