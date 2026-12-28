@@ -38,7 +38,7 @@
           {% set active = report_proposal_ids|length > 1 and p.proposal_id in report_proposal_ids %}
           <div class="sc-contract" data-proposal="{{ p.proposal_id }}" {% if not active %}hidden{% endif %}>
             <strong>{{ p.name }} ({{ p.code }})</strong>
-            {% for key, label in [('start','Inicio del contrato'), ('end','Fin del contrato')] %}
+            {% for key, label in [('start','Inicio de ciclo'), ('end','Fin del contrato')] %}
               {% set field = 'contract_' ~ key ~ '_' ~ p.proposal_id %}
               <label>{{ label }}<input class="form-control" type="month" min="2000-01" max="2100-12" required
                    aria-label="{{ label }} de {{ p.name }}" name="{{ field }}" value="{{ request.query_params.get(field,'') }}" {% if not active %}disabled{% endif %}></label>
