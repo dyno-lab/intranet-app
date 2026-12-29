@@ -1,4 +1,4 @@
-<link rel="stylesheet" href="/static/css/faro-postcard.css?v=1">
+<link rel="stylesheet" href="/static/css/faro-postcard.css?v=2">
 <dialog id="faro-postcard" aria-label="Postal navideña de Faro de Esperanza" data-state="loading">
   <div class="pn-night">
     <svg width="0" height="0" aria-hidden="true">
@@ -39,7 +39,7 @@
         </section>
         <div class="pn-leaf">
           <figure class="pn-page pn-front">
-            <img src="/ui/postal-navidad/portada.png" alt="Postal original. Un árbol con una estrella dorada y regalos. Feliz Navidad. Que esta Navidad te llene de amor, alegría, esperanza y gratitud.">
+            <img src="/ui/postal-navidad/portada.png" decoding="async" fetchpriority="high" alt="Postal original. Un árbol con una estrella dorada y regalos. Feliz Navidad. Que esta Navidad te llene de amor, alegría, esperanza y gratitud.">
             <i class="pn-twinkle" aria-hidden="true"></i>
           </figure>
           <section class="pn-page pn-inner" inert>
@@ -47,7 +47,7 @@
             <p class="pn-caption">Arte y mensaje de un participante<br>de Faro de Esperanza</p>
             <button type="button" class="pn-zoom">
               <span class="pn-scan">
-                <img src="/ui/postal-navidad/mensaje.png" alt="Mensaje escrito a mano por el participante.">
+                <img src="/ui/postal-navidad/mensaje.png" decoding="async" fetchpriority="high" alt="Mensaje escrito a mano por el participante.">
               </span>
               <span class="pn-label"><svg aria-hidden="true" class="pn-icon"><use href="#pn-enlarge"/></svg>Ampliar manuscrito</span>
             </button>
@@ -66,4 +66,4 @@
     </div>
   </div>
 </dialog>
-<script src="/static/js/faro-postcard.js?v=1" defer></script>
+<script src="/static/js/faro-postcard.js?v=2" defer></script>

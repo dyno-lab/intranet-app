@@ -1,12 +1,9 @@
 import unittest
-from datetime import date, datetime, timezone
-from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from fastapi import Depends, Request
 from fastapi.testclient import TestClient
-from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session
 
 from tests import test_platform_login_log as fixture
@@ -31,9 +28,6 @@ class FaroPostcardTests(unittest.TestCase):
         app = self.client.app
         app.include_router(notifications.router)
         self.enterContext(patch.object(settings, "FARO_CHRISTMAS_POSTCARD_ENABLED", True))
-        self.clock = self.enterContext(patch.object(auth, "datetime"))
-        self.instant = datetime(2027, 1, 6, 3, 59, tzinfo=timezone.utc)
-        self.clock.now.side_effect = lambda zone: self.instant.astimezone(zone)
 
         @app.get("/ui/new-list")
         def destination(request: Request, user=Depends(require_faro_access)):
@@ -69,25 +63,28 @@ class FaroPostcardTests(unittest.TestCase):
         self.assertEqual(page.status_code, 200)
         return page.text
 
-    def test_one_per_account_across_sessions_and_puerto_rico_midnight(self):
+    def test_every_successful_entry_but_never_on_reload_or_normal_navigation(self):
         self.login("manager", self.client)
         self.assertNotIn("faro-postcard", self.client.get("/ui/new-list").text)
-        body = self.enter(self.client)
-        self.assertIn('id="faro-postcard"', body)
-        self.assertLess(body.index("faro-postcard.js"), body.index("notifications.js"))
-        self.assertNotIn("faro-postcard", self.client.get("/ui/new-list").text)
-        with Session(self.engine) as db:
-            self.assertEqual(db.get(User, self.fixture.manager_id).faro_postcard_on, date(2027, 1, 5))
+        for _ in range(3):
+            body = self.enter(self.client)
+            self.assertEqual(body.count('id="faro-postcard"'), 1)
+            self.assertLess(body.index("faro-postcard.js"), body.index("notifications.js"))
+            self.assertNotIn("faro-postcard", self.client.get("/ui/new-list?page=2").text)
+            self.assertNotIn("faro-postcard", self.client.get("/ui/new-list").text)
+
+    def test_new_browser_and_repeated_residential_entries(self):
+        self.login("manager", self.client)
+        self.assertIn('id="faro-postcard"', self.enter(self.client))
         with TestClient(self.client.app, follow_redirects=False) as other:
             self.login("manager", other)
-            self.assertNotIn("faro-postcard", self.enter(other))
+            self.assertIn('id="faro-postcard"', self.enter(other))
             self.login("staff", other)
-            staff = self.enter(other)
-            self.assertIn("Residencial de prueba", staff)
-            self.assertIn('id="faro-postcard"', staff)
-        self.instant = datetime(2027, 1, 6, 4, 0, tzinfo=timezone.utc)
-        self.assertIn('id="faro-postcard"', self.enter(self.client))
-        self.assertNotIn("faro-postcard", self.enter(self.client))
+            for _ in range(2):
+                staff = self.enter(other)
+                self.assertIn("Residencial de prueba", staff)
+                self.assertIn('id="faro-postcard"', staff)
+                self.assertNotIn("faro-postcard", other.get("/ui/new-list").text)
 
     def test_only_successful_faro_entry_counts_and_art_is_private(self):
         image = "/ui/postal-navidad/portada.png"
@@ -106,19 +103,21 @@ class FaroPostcardTests(unittest.TestCase):
             self.assertIn("no-store", response.headers["cache-control"])
         self.assertEqual(self.client.get("/ui/postal-navidad/otro.png").status_code, 404)
 
-    def test_can_turn_off_without_using_the_daily_entry(self):
+    def test_can_turn_off_and_back_on(self):
         self.login("manager", self.client)
         with patch.object(settings, "FARO_CHRISTMAS_POSTCARD_ENABLED", False):
             self.assertNotIn("faro-postcard", self.enter(self.client))
             self.assertEqual(self.client.get("/ui/postal-navidad/mensaje.png").status_code, 404)
         self.assertIn('id="faro-postcard"', self.enter(self.client))
 
-    def test_database_error_does_not_block_entry(self):
-        db = Mock()
-        db.execute.side_effect = SQLAlchemyError()
-        request = SimpleNamespace(session={"faro_postcard_user_id": 1})
-        with self.assertLogs(auth.__name__, level="WARNING"):
-            response = auth._finish_faro_entry(request, db, 1, "/ui/")
-        db.rollback.assert_called_once()
-        self.assertEqual(response.headers["location"], "/ui/")
-        self.assertNotIn("faro_postcard_user_id", request.session)
+    def test_entry_does_not_write_to_user_record(self):
+        self.login("manager", self.client)
+        updates = []
+
+        @event.listens_for(self.engine, "before_cursor_execute")
+        def track_updates(conn, cursor, statement, parameters, context, executemany):
+            if statement.upper().startswith("UPDATE USERS "):
+                updates.append(statement)
+
+        self.assertIn('id="faro-postcard"', self.enter(self.client))
+        self.assertEqual(updates, [])

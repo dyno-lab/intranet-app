@@ -1856,11 +1856,6 @@ BEGIN
     ALTER TABLE dbo.users ADD session_version INT NOT NULL
         CONSTRAINT DF_users_session_version DEFAULT (1) WITH VALUES;
 END;
-
-IF COL_LENGTH('dbo.users', 'faro_postcard_on') IS NULL
-BEGIN
-    ALTER TABLE dbo.users ADD faro_postcard_on DATE NULL;
-END;
 """
 
 

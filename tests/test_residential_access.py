@@ -538,7 +538,6 @@ class ResidentialAccessTests(unittest.TestCase):
             results=[
                 _Result(values=[ACCESS_FARO]),
                 _Result(values=residentials),
-                _Result(),  # Daily postcard check.
             ],
         )
 
@@ -594,7 +593,7 @@ class ResidentialAccessTests(unittest.TestCase):
                 })
                 db = _Database(
                     objects={(User, user.user_id): user},
-                    results=[_Result(values=[ACCESS_FARO]), _Result(values=[]), _Result()],
+                    results=[_Result(values=[ACCESS_FARO]), _Result(values=[])],
                 )
 
                 response = auth.enter_faro(
@@ -626,7 +625,6 @@ class ResidentialAccessTests(unittest.TestCase):
                     results=[
                         _Result(values=[ACCESS_FARO]),
                         _Result(values=residentials),
-                        _Result(),  # Daily postcard check.
                     ],
                 )
 

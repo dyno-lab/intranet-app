@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import datetime
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Index, Integer, String, func, text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, func, text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -39,7 +39,6 @@ class User(Base):
         default=1,
         server_default=text("1"),
     )
-    faro_postcard_on: Mapped[date | None] = mapped_column(Date, nullable=True, deferred=True)
 
     # Roles esperados: "admin" | "supervisor" | "viewer" | "user"
     role: Mapped[str] = mapped_column(String(20), nullable=False, default="user")
