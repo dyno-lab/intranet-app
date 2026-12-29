@@ -229,13 +229,6 @@ body:has(#faro-postcard[open]) {
 
 #faro-postcard .pn-scan img { width: 100%; height: auto; display: block; }
 
-#faro-postcard .pn-caption {
-  width: 86%;
-  text-align: center;
-  font: italic calc(var(--w)*.044)/1.33 var(--caligrafia);
-  color: #254e3c;
-}
-
 #faro-postcard .pn-zoom {
   display: flex;
   flex-direction: column;
@@ -340,7 +333,7 @@ body:has(#faro-postcard[open]) {
 
 #faro-postcard .pn-actions .pn-end:hover { background: #f6d693; }
 
-#faro-postcard .pn-credit,#faro-postcard .pn-actions .pn-mobile { display: none; }
+#faro-postcard .pn-actions .pn-mobile { display: none; }
 
 #faro-postcard .pn-big {
   padding: 12px;
@@ -380,12 +373,6 @@ body:has(#faro-postcard[open]) {
   #faro-postcard .pn-replay span { display: none; }
   #faro-postcard .pn-actions .pn-replay { width: 44px; }
   #faro-postcard .pn-text p { line-height: 1.35; }
-  #faro-postcard .pn-big .pn-credit {
-    display: block;
-    font: italic 17px/1.3 var(--caligrafia);
-    text-align: center;
-    color: #fff9eb;
-  }
 }
 
 @media (max-width: 360px), (max-height: 530px) {
