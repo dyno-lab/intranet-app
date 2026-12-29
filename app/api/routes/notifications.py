@@ -1,14 +1,16 @@
 import hmac
 import secrets
 from datetime import date
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
+from app.core.config import settings
 from app.core.residential_scope import require_faro_access
 from app.models.notification import FaroAnnouncement
 from app.models.residential import Residential
@@ -37,6 +39,14 @@ def admin(user: User = Depends(require_faro_access)):
     if user.role != "admin":
         raise HTTPException(403, "Solo el administrador puede gestionar anuncios.")
     return user
+
+
+@router.get("/postal-navidad/{filename}", dependencies=[Depends(require_faro_access)])
+def postcard_image(filename: str):
+    if not settings.FARO_CHRISTMAS_POSTCARD_ENABLED or filename not in {"portada.png", "mensaje.png"}:
+        raise HTTPException(status_code=404)
+    path = Path(__file__).resolve().parents[2] / "assets" / "faro-postcard" / filename
+    return FileResponse(path, media_type="image/png", headers=HEADERS)
 
 
 @router.get("/notifications")

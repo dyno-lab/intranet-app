@@ -157,5 +157,6 @@
     if (!document.hidden && Date.now() - lastRefresh > 60000) refresh(false);
   });
   setInterval(() => { if (!document.hidden && !dialog.open) refresh(false); }, 300000);
+  document.getElementById('faro-postcard')?.addEventListener('close', maybeOpen, {once: true});
   refresh(true);
 })();

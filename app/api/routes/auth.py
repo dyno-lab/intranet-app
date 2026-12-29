@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import logging
 import secrets
 from collections.abc import Mapping
+from datetime import datetime, timedelta, timezone
 
 import httpx
 from authlib.integrations.base_client.errors import OAuthError
@@ -9,8 +11,8 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, sta
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 from joserfc.errors import JoseError
-from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
@@ -60,6 +62,7 @@ templates = Jinja2Templates(directory="app/templates")
 _FARO_LOGIN_CSRF_SESSION_KEY = "faro_login_csrf_token"
 _GOOGLE_ACCOUNT_SELECTION_SESSION_KEY = "google_account_selection_required"
 _DEFAULT_FARO_NEXT_PATH = "/ui/new-list"
+_PUERTO_RICO = timezone(timedelta(hours=-4))
 
 
 def _safe_faro_next_path(value: str | None) -> str:
@@ -264,6 +267,32 @@ def login(
     return RedirectResponse("/home", status_code=303)
 
 
+def _finish_faro_entry(request: Request, db: Session, user_id: int, destination: str):
+    request.session.pop("faro_postcard_user_id", None)
+    if settings.FARO_CHRISTMAS_POSTCARD_ENABLED:
+        today = datetime.now(_PUERTO_RICO).date()
+        # One conditional write arbitrates simultaneous entries from different browsers.
+        try:
+            claimed = db.execute(
+                update(User)
+                .where(
+                    User.user_id == user_id,
+                    or_(User.faro_postcard_on.is_(None), User.faro_postcard_on < today),
+                )
+                .values(faro_postcard_on=today)
+                .returning(User.user_id)
+                .execution_options(synchronize_session=False)
+            ).scalar_one_or_none()
+            db.commit()
+        except SQLAlchemyError:
+            db.rollback()
+            logging.getLogger(__name__).warning("No se pudo registrar la postal de Faro.")
+        else:
+            if claimed is not None:
+                request.session["faro_postcard_user_id"] = user_id
+    return RedirectResponse(destination, status_code=status.HTTP_303_SEE_OTHER)
+
+
 @router.post("/login/faro")
 def enter_faro(
     request: Request,
@@ -287,7 +316,7 @@ def enter_faro(
     if can_read_globally(current_user) and residential_id is None:
         clear_active_residential(request.session)
         request.session[AVAILABLE_RESIDENTIAL_COUNT_SESSION_KEY] = len(residentials) + 1
-        return RedirectResponse(safe_next_path, status_code=status.HTTP_303_SEE_OTHER)
+        return _finish_faro_entry(request, db, current_user.user_id, safe_next_path)
 
     if not residentials:
         clear_active_residential(request.session)
@@ -318,7 +347,7 @@ def enter_faro(
     request.session[AVAILABLE_RESIDENTIAL_COUNT_SESSION_KEY] = len(residentials) + (
         1 if can_read_globally(current_user) else 0
     )
-    return RedirectResponse(safe_next_path, status_code=status.HTTP_303_SEE_OTHER)
+    return _finish_faro_entry(request, db, current_user.user_id, safe_next_path)
 
 
 @router.get("/auth/google")

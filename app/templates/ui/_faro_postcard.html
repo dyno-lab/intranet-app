@@ -1,0 +1,69 @@
+<link rel="stylesheet" href="/static/css/faro-postcard.css?v=1">
+<dialog id="faro-postcard" aria-label="Postal navideña de Faro de Esperanza" data-state="loading">
+  <div class="pn-night">
+    <svg width="0" height="0" aria-hidden="true">
+      <defs>
+        <symbol id="pn-gold" viewBox="0 0 150 34">
+          <path d="M75 0 Q76.6 15.5 89 17 Q76.6 18.5 75 34 Q73.4 18.5 61 17 Q73.4 15.5 75 0"/>
+          <path d="m51 12 2 4 4 1-4 1-2 4-1.5-4-4-1 4-1zm48 0 1.5 4 4 1-4 1-1.5 4-2-4-4-1 4-1z"/>
+          <path d="M0 17q22-2 42 0-20 2-42 0M108 17q20-2 42 0-20 2-42 0"/>
+        </symbol>
+        <g id="pn-half">
+          <path d="M94 46Q36 47 5 12" fill="none" stroke="#577245" stroke-width="2.4" stroke-linecap="round"/>
+          <path d="M12 18Q4 16 1 2q11 3 11 16M37 33Q13 34 8 27q14-4 29 6M55 39Q45 48 22 44q13-9 33-5M62 38Q44 34 41 15q18 6 21 23M76 42Q70 31 68 20q15 6 14 24" fill="#286447"/>
+          <path d="M23 25Q11 15 17 6q8 6 6 19M42 35Q28 21 29 10q12 6 13 25M77 44Q57 58 44 52q14-11 33-8M15 21Q9 23 3 19q6-3 12 2" fill="#52955a"/>
+          <path d="M17 29l15 3m-1 11 19-3M47 23l12 13M54 50l16-5" fill="none" stroke="#dfc473" stroke-linecap="round" stroke-width="1.3"/>
+          <g fill="#b12f36"><circle cx="55" cy="27" r="6"/><circle cx="46" cy="31" r="5"/><circle cx="53" cy="35" r="5.5"/></g>
+          <g fill="#fdbba4"><circle cx="53" cy="25" r="1.6"/><circle cx="45" cy="29" r="1.4"/><circle cx="51" cy="33" r="1.5"/></g>
+        </g>
+        <symbol id="pn-holly" viewBox="0 0 184 66">
+          <use href="#pn-half"/><use href="#pn-half" transform="translate(184 0) scale(-1 1)"/>
+          <path d="M92 40Q78 23 73 31T92 43Q119 41 110 30T92 40ZM92 41 81 60M92 41 104 61" fill="none" stroke="#ae3541" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+        </symbol>
+        <symbol id="pn-enlarge" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6m-3 3V7"/></symbol>
+      </defs>
+    </svg>
+    <div class="pn-glow" aria-hidden="true"></div>
+    <div class="pn-stage">
+      <div class="pn-book">
+        <section class="pn-page pn-back" inert>
+          <div class="pn-text">
+            <svg aria-hidden="true" viewBox="0 0 150 34" class="pn-ornament"><use href="#pn-gold"/></svg>
+            <h2>¡Feliz Navidad!</h2>
+            <p>Que esta Navidad nos recuerde que la verdadera felicidad no está en los regalos, sino en el amor que compartimos, las sonrisas que regalamos y los corazones que tocamos.</p>
+            <p>Que nunca nos falte la esperanza para seguir adelante, la fe para creer en los milagros y la gratitud para reconocer cada bendición que la vida nos ofrece.</p>
+            <p>Que la luz de esta hermosa época ilumine nuestras almas y nos enseñe que el regalo más grande siempre será tener amor, paz y personas especiales con quienes compartir la vida.</p>
+            <svg aria-hidden="true" viewBox="0 0 184 66" class="pn-sprig pn-small-sprig"><use href="#pn-holly"/></svg>
+          </div>
+          <div class="pn-shade"></div>
+        </section>
+        <div class="pn-leaf">
+          <figure class="pn-page pn-front">
+            <img src="/ui/postal-navidad/portada.png" alt="Postal original. Un árbol con una estrella dorada y regalos. Feliz Navidad. Que esta Navidad te llene de amor, alegría, esperanza y gratitud.">
+            <i class="pn-twinkle" aria-hidden="true"></i>
+          </figure>
+          <section class="pn-page pn-inner" inert>
+            <svg aria-hidden="true" viewBox="0 0 184 66" class="pn-sprig"><use href="#pn-holly"/></svg>
+            <p class="pn-caption">Arte y mensaje de un participante<br>de Faro de Esperanza</p>
+            <button type="button" class="pn-zoom">
+              <span class="pn-scan">
+                <img src="/ui/postal-navidad/mensaje.png" alt="Mensaje escrito a mano por el participante.">
+              </span>
+              <span class="pn-label"><svg aria-hidden="true" class="pn-icon"><use href="#pn-enlarge"/></svg>Ampliar manuscrito</span>
+            </button>
+          </section>
+        </div>
+      </div>
+    </div>
+    <div class="pn-actions">
+      <button type="button" class="pn-replay" aria-label="Volver a ver la animación" hidden><svg class="pn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4v6h6M3.6 9a9 9 0 1 1 0 6"/></svg><span>Volver a ver</span></button>
+      <button type="button" class="pn-mobile" hidden><svg aria-hidden="true" class="pn-icon"><use href="#pn-enlarge"/></svg>Manuscrito</button>
+      <button type="button" class="pn-end" autofocus><span class="pn-finish">Omitir</span><svg class="pn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+    </div>
+    <div class="pn-big" hidden role="dialog" aria-modal="true" aria-label="Mensaje original ampliado">
+      <p class="pn-credit">Arte y mensaje de un participante<br>de Faro de Esperanza</p>
+      <button type="button"><svg class="pn-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>Volver a la postal</button>
+    </div>
+  </div>
+</dialog>
+<script src="/static/js/faro-postcard.js?v=1" defer></script>

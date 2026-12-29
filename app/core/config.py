@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     GOOGLE_REDIRECT_URI: str = "https://servicios.csifpr.org/auth/google/callback"
 
     PHASE2_EXPEDIENTE_ENABLED: bool = True
+    FARO_CHRISTMAS_POSTCARD_ENABLED: bool = True
     # Kept for old .env files. Faro validates the residential context unconditionally.
     RESIDENTIAL_SCOPE_ENFORCEMENT_ENABLED: bool = False
     COMMUNITY_ENABLED: bool = False
