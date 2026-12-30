@@ -1,0 +1,247 @@
+{% extends "ui/_base.html" %}
+{% block title %}Plan de trabajo mensual | Faro de Esperanza{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/css/work-plan.css?v=1">
+{% set path = '/ui/plan-trabajo' %}
+{% set period = 'year=' ~ year ~ '&month=' ~ month %}
+{% set mode = '&edit=true' if edit else '' %}
+{% macro adjacent(delta, label, arrow) %}
+  {% set y = year + (month - 1 + delta) // 12 %}
+  {% set m = (month - 1 + delta) % 12 + 1 %}
+  {% if y >= 2000 and y <= 2100 %}
+  <a class="wp-btn wp-arrow" href="{{ path }}?year={{ y }}&month={{ m }}{{ mode }}" aria-label="{{ label }}"><i class="bi bi-chevron-{{ arrow }}"></i></a>
+  {% endif %}
+{% endmacro %}
+{% macro rows(items, topic=false) %}
+  {% for item in items %}
+    {% set idx = loop.index0 if topic else item.index %}
+    <div class="wp-row {{ 'wp-golden' if item.kind == 'golden' else '' }}"
+      {% if topic %}data-service="{{ item.code[:2] }}"{% endif %}>
+      <div>
+        {% if item.kind == 'golden' %}<i class="bi bi-star-fill" aria-hidden="true"></i>
+        {% elif item.code %}<b class="wp-tag wp-{{ item.code[:2] }}">{{ item.code }}</b>
+        {% elif item.kind != 'last' %}<span class="wp-label">{{ 'Cierre' if item.kind == 'closed' else 'Aviso' }}</span>
+        {% endif %}
+        <span class="wp-text">{{ item.name }}</span>
+      </div>
+      {% if edit %}
+        <button class="wp-btn wp-icon" type="button" data-edit="{{ idx }}" aria-label="Editar {{ item.name }}" title="Editar"><i class="bi bi-pencil"></i></button>
+      {% endif %}
+    </div>
+  {% else %}
+    {% if not topic %}<p class="wp-muted wp-empty">Sin actividades programadas.</p>{% endif %}
+  {% endfor %}
+{% endmacro %}
+{% macro editor(topic=false) %}
+{% set action = 'topic' if topic else 'event' %}
+{% set label = 'tema' if topic else 'actividad' %}
+<form class="wp-panel wp-form" data-action="{{ action }}">
+  <div class="wp-line wp-headline">
+    <h2 data-title>{{ 'Nuevo tema' if topic else 'Nueva actividad' }}</h2>
+    {% if not topic %}
+      <span class="wp-muted" data-short-date></span>
+      <label class="wp-move" hidden>Día de {{ month_name|lower }}
+        <select name="day">{% for d in range(1, days + 1) %}<option value="{{ d }}">{{ d }}</option>{% endfor %}</select>
+      </label>
+    {% endif %}
+  </div>
+  {% if not topic %}
+    <label class="wp-field">Tipo de entrada
+      <select name="kind">{% for k, name in kinds.items() %}<option value="{{ k }}">{{ name }}</option>{% endfor %}</select>
+    </label>
+  {% endif %}
+  <label class="wp-field" data-code>Servicio y actividad
+    <select data-choose required>
+      <option value="">Selecciona una actividad</option>
+      <option value="other">Otro código o combinación</option>
+      {% if plan.topics and not topic %}
+        <optgroup label="Temas del mes">
+          {% for item in plan.topics %}<option value="{{ item.code }}" data-name="{{ item.name }}">{{ item.code }} · {{ item.name }}</option>{% endfor %}
+        </optgroup>
+      {% endif %}
+      <optgroup label="Actividades frecuentes">
+        {% for code, name in presets.items() %}<option value="{{ code }}" data-name="{{ name }}">{{ code }} · {{ name }}</option>{% endfor %}
+      </optgroup>
+    </select>
+  </label>
+  <label class="wp-field" data-custom hidden>Código de servicio
+    <input type="text" name="code" maxlength="40" placeholder="Ej. 1A 4/11 o 3C 31 / 4D 11.a" disabled>
+  </label>
+  <label class="wp-field">{{ 'Tema del mes' if topic else 'Actividad, tema o aviso' }}
+    <textarea rows="3" name="name" required maxlength="125" placeholder="{{ 'Escribe el tema para este servicio' if topic else 'Describe la actividad o el aviso' }}"></textarea>
+  </label>
+  <div class="wp-scope">
+    <strong><i class="bi bi-layers"></i> Todos los residenciales de Faro</strong>
+    {% if not topic %}
+      <label class="wp-repeat" hidden><input name="repeat" type="checkbox"> <span></span></label>
+    {% endif %}
+  </div>
+  <div class="wp-flex">
+    <button class="wp-btn wp-main" type="submit"><i class="bi bi-check2"></i> Guardar borrador</button>
+    <button class="wp-btn" data-reset type="button">Cancelar</button>
+    <button class="wp-btn wp-remove" data-remove type="button" hidden>Eliminar {{ label }}</button>
+  </div>
+</form>
+{% endmacro %}
+<section class="wp" id="work-plan" data-year="{{ year }}" data-month="{{ month }}" data-day="{{ day }}"
+         data-tab="{{ tab }}" {% if edit %}data-revision="{{ revision }}" data-csrf="{{ csrf }}"{% endif %}>
+  <header class="wp-header wp-line">
+    <div class="wp-flex">
+      <span class="wp-logo"><i class="bi bi-calendar3"></i></span>
+      <div><div class="wp-cap">Programa Faro de Esperanza</div>
+        <h1>Plan de trabajo mensual</h1>
+        <p>Plan general · Todos los residenciales</p>
+      </div>
+    </div>
+    <div class="wp-flex">
+      <span class="wp-role"><i class="bi bi-{{ 'pencil' if edit else 'eye' }}"></i>
+        {% if edit %}Supervisor · Edición{% elif supervisor %}Supervisor · Consulta{% elif current_user.role == 'admin' %}Administrador · Solo lectura{% else %}Empleado · Solo lectura{% endif %}
+      </span>
+      {% if supervisor %}
+        <a class="wp-btn" data-switch href="{{ path }}?{{ period }}{{ '' if edit else '&edit=true' }}&day={{ day }}">
+          {{ 'Ver como empleado' if edit else ('Editar plan' if version else 'Preparar plan') }}
+        </a>
+      {% endif %}
+    </div>
+  </header>
+  <div class="wp-body">
+    <div class="wp-line wp-bar">
+      <div class="wp-flex">
+        {{ adjacent(-1, 'Mes anterior', 'left') }}
+        <details class="wp-month">
+          <summary title="Elegir mes y año">{{ month_name }} {{ year }} <i class="bi bi-chevron-down"></i></summary>
+          <form action="{{ path }}" class="wp-panel" method="get">
+            {% if edit %}<input type="hidden" name="edit" value="true">{% endif %}
+            <label class="wp-field">Mes
+              <select name="month">{% for n, name in months %}<option value="{{ n }}" {% if n == month %}selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+            </label>
+            <label class="wp-field">Año<input name="year" type="number" min="2000" max="2100" required value="{{ year }}"></label>
+            <button type="submit" class="wp-btn wp-main">Ver mes</button>
+          </form>
+        </details>
+        {{ adjacent(1, 'Mes siguiente', 'right') }}
+        <span class="wp-state {{ 'wp-pending' if has_draft or not version }}">{{ status }}</span>
+      </div>
+      <div class="wp-flex">
+        {% if plan.value %}<span class="wp-muted">Valor del mes <strong>{{ plan.value }}</strong></span>{% endif %}
+        {% if version or has_draft %}
+          <a class="wp-btn" href="{{ path }}/pdf?{{ period }}{{ '&draft=true' if has_draft else '' }}" target="_blank" rel="noopener"><i class="bi bi-printer"></i> {{ 'Imprimir borrador' if has_draft else 'Imprimir / PDF' }}</a>
+        {% endif %}
+      </div>
+    </div>
+    {% if notice %}<p class="wp-notice" role="status">{{ notice }}</p>{% endif %}
+    <div class="wp-notice wp-error" role="alert" hidden><span></span> <a href="" hidden>Actualizar página</a></div>
+    {% if not version and not edit %}
+      <div class="wp-panel wp-blank">
+        <i class="bi bi-calendar3"></i>
+        <h2>El plan de {{ month_name|lower }} todavía no se ha publicado</h2>
+        <p class="wp-muted">{{ 'Selecciona Preparar plan para crear o continuar el borrador.' if supervisor else 'Recibirás una notificación cuando esté disponible.' }}</p>
+      </div>
+    {% else %}
+      <nav class="wp-flex wp-tabs" aria-label="Vistas del plan">
+        <button type="button" class="wp-btn" data-tab="calendar"><i class="bi bi-calendar3"></i> Calendario</button>
+        <button type="button" class="wp-btn" data-tab="topics"><i class="bi bi-book"></i> Temas del mes</button>
+        {% if edit %}<button type="button" class="wp-btn" data-tab="settings"><i class="bi bi-sliders"></i> Valor y nómina</button>{% endif %}
+      </nav>
+      <div class="wp-grid {{ 'wp-edit' if edit }}" data-view="calendar">
+        <section class="wp-panel wp-calendar">
+          {% if edit %}<div class="wp-line"><span class="wp-cap">Seleccionar fecha</span><button type="button" class="wp-btn" data-new><i class="bi bi-plus-lg"></i> Nueva</button></div>{% endif %}
+          <div class="wp-days">
+            {% for label in weekdays %}<div class="wp-dow">{{ label[:3] }}</div>{% endfor %}
+            {% for week in weeks %}{% for d in week %}
+              {% if not d %}<div class="wp-pad"></div>{% else %}
+                {% set items = entries[d] %}
+                {% set kinds_today = items|map(attribute='kind')|list %}
+                {% set codes = service_codes(items) %}
+                {% set closed = items|selectattr('kind','eq','closed')|first %}
+                {% set first = closed or items|rejectattr('kind','eq','golden')|first %}
+                {% set label = weekdays[loop.index0] ~ ' ' ~ d ~ ' de ' ~ month_name|lower %}
+                <button type="button" data-date="{{ d }}" data-label="{{ label }}" aria-label="{{ label }}, {{ items|length }} entradas"
+                  class="wp-day {{ 'wp-weekend' if loop.first or loop.last }} {{ 'wp-closed' if closed }}"
+                  {% if d == today %}aria-current="date"{% endif %} aria-pressed="{{ 'true' if d == day else 'false' }}">
+                  <span class="wp-line"><b>{{ d }}</b>
+                    {% if 'golden' in kinds_today %}<span class="wp-star">★</span>{% endif %}
+                    {% if not edit and items|length > 1 %}<span class="wp-count">+{{ items|length - 1 }}</span>{% endif %}
+                  </span>
+                  {% if not edit and first %}<span class="wp-summary">{{ first.name }}</span>{% endif %}
+                  {% if items %}<span class="wp-dots">
+                    {% if edit or not codes %}<i></i>{% else %}
+                      {% for k in services if k in codes %}<i class="wp-{{ k }}"></i>{% endfor %}
+                    {% endif %}
+                  </span>{% endif %}
+                </button>
+              {% endif %}
+            {% endfor %}{% endfor %}
+          </div>
+          {% if not edit %}
+            <div class="wp-flex wp-legend">Servicios
+              {% for k in services %}<span class="wp-key wp-{{ k }}">{{ k }}</span>{% endfor %}
+              <span><span class="wp-star">★</span> Día de los Dorados</span>
+            </div>
+          {% endif %}
+        {% if not edit %}</section><section class="wp-panel wp-agenda">{% endif %}
+          <div class="wp-daylist" aria-live="polite">
+            <div class="wp-cap">Agenda del día</div><h2 data-title-day></h2>
+            {% for d, items in entries.items() %}
+              <div data-agenda="{{ d }}" {% if d != day %}hidden{% endif %}>
+                {{ rows(items) }}
+                {% if d in plan.pay %}<p class="wp-pay"><i class="bi bi-wallet2"></i> Día de pago</p>{% endif %}
+                {% if d in plan.check %}<p class="wp-pay"><i class="bi bi-calendar-check"></i> Cuadre de nómina</p>{% endif %}
+              </div>
+            {% endfor %}
+          </div>
+        </section>
+        {% if edit %}{{ editor() }}{% endif %}
+      </div>
+      <div class="wp-grid {{ 'wp-edit' if edit }}" data-view="topics" hidden>
+        <section class="wp-panel wp-topics">
+          <div class="wp-flex">
+            {% for k in services %}
+              <button class="wp-btn wp-key wp-{{ k }}" data-filter="{{ k }}" type="button">Servicio {{ k }}</button>
+            {% endfor %}
+          </div>
+          {{ rows(plan.topics, true) }}
+          <p class="wp-muted wp-empty" data-no-topics hidden>Sin temas registrados para este servicio.</p>
+        </section>
+        {% if edit %}{{ editor(true) }}{% endif %}
+      </div>
+      {% if edit %}
+        <form data-action="settings" class="wp-panel wp-settings" data-view="settings" hidden>
+          <label class="wp-field">Valor del mes
+            <input name="value" type="text" maxlength="48" value="{{ plan.value }}" placeholder="Ej. Confianza">
+          </label>
+          <div class="wp-grid">
+            {% for field, caption in [('pay','Días de pago'), ('check','Cuadre de nómina')] %}
+              <fieldset>
+                <legend>{{ caption }}</legend>
+                <div class="wp-dates">
+                  {% for d in range(1, days + 1) %}
+                    <label><input type="checkbox" name="{{ field }}" value="{{ d }}" {% if d in plan[field] %}checked{% endif %}><span>{{ d }}</span></label>
+                  {% endfor %}
+                </div>
+              </fieldset>
+            {% endfor %}
+          </div>
+          <button class="wp-btn wp-main" type="submit">Guardar borrador</button>
+        </form>
+        <div class="wp-line wp-publish">
+          <span>{{ 'Hay cambios sin publicar' if has_draft else ('Plan vigente' if version else 'Guarda el borrador para publicar el plan') }}</span>
+          <div class="wp-flex">
+            {% if has_draft %}<button type="button" class="wp-btn" data-action="discard">Descartar borrador</button>{% endif %}
+            <button type="button" class="wp-btn wp-main" data-action="publish" {% if not has_draft %}disabled{% endif %}>{{ 'Publicar enmienda' if version else 'Publicar plan' }}</button>
+          </div>
+        </div>
+        <script type="application/json" id="wp-data">{{ {'events':plan.events, 'topics':plan.topics, 'repeats':repeats}|tojson }}</script>
+      {% endif %}
+      <footer class="wp-line wp-footer">
+        <span><i class="bi bi-wallet2"></i> Días de pago <strong>{{ plan.pay|join(', ') or '—' }}</strong></span>
+        <span><i class="bi bi-calendar-check"></i> Cuadre de nómina <strong>{{ plan.check|join(', ') or '—' }}</strong></span>
+        {% if version and not has_draft %}<span>Versión {{ version }} · {{ published_at.strftime('%d/%m/%Y') }}</span>{% endif %}
+        <em>Plan sujeto a cambios</em>
+      </footer>
+    {% endif %}
+    <noscript>Activa JavaScript para consultar la agenda de cada día y los temas del mes.</noscript>
+  </div>
+</section>
+<script src="/static/js/work-plan.js?v=1" defer></script>
+{% endblock %}

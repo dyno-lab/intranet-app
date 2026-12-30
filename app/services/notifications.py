@@ -1,13 +1,16 @@
 """Faro's shared feed: computed tasks and persistent, individually read announcements."""
+import re
 from collections import defaultdict
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import urlencode
 
 from fastapi import HTTPException
-from sqlalchemy import and_, extract, or_, select
+from sqlalchemy import and_, extract, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
+from app.core.period_guard import format_reporting_period
 from app.core.residential_scope import has_global_residential_access
+from app.core.roles import SUPERVISOR_ROLE
 from app.models.activity_code import ActivityCode
 from app.models.activity_session import ActivitySession
 from app.models.attendance import Attendance
@@ -128,6 +131,37 @@ def visible_announcements(user, *, today=None):
     )
 
 
+def announce_work_plan(db, user, year: int, month: int, version: int):
+    """Publish one program-wide notice in the same transaction as the plan."""
+    if user.role != SUPERVISOR_ROLE:
+        raise HTTPException(403, "Solo los supervisores pueden publicar el plan de trabajo.")
+    if version < 1:
+        raise ValueError("El borrador no genera un anuncio.")
+    period = format_reporting_period(month, year)
+    action_url = f"/ui/plan-trabajo?year={year}&month={month}"
+    # A new id makes the amendment unread without erasing prior read receipts.
+    db.execute(update(FaroAnnouncement).where(
+        FaroAnnouncement.action_url == action_url, FaroAnnouncement.is_active,
+    ).values(is_active=False))
+    today = date.today()
+    status = "publicado" if version == 1 else "enmendado"
+    db.add(FaroAnnouncement(
+        title=f"Plan de trabajo {status} · {period}",
+        message="Consulta el calendario de actividades para todos los residenciales de Faro.",
+        starts_on=today, ends_on=today + timedelta(days=30),
+        created_by_user_id=user.user_id, action_url=action_url,
+    ))
+    db.flush()
+
+
+def _announcement_actions(url):
+    if url and url.startswith("/ui/monthly-attendance?"):
+        return [{"label": "Ver confirmación mensual", "url": url}]
+    if url and re.fullmatch(r"/ui/plan-trabajo\?year=(?:20[0-9]{2}|2100)&month=(?:[1-9]|1[0-2])", url):
+        return [{"label": "Ver plan de trabajo", "url": url}]
+    return []
+
+
 def announcement_notifications(db, user, *, today=None):
     statement = visible_announcements(user, today=today).add_columns(FaroAnnouncementRead.read_at).outerjoin(
         FaroAnnouncementRead, and_(FaroAnnouncementRead.announcement_id == FaroAnnouncement.announcement_id,
@@ -137,8 +171,7 @@ def announcement_notifications(db, user, *, today=None):
         result.append({"id": f"announcement:{announcement.announcement_id}", "announcement_id": announcement.announcement_id,
                        "type": "announcement", "title": announcement.title, "message": announcement.message,
                        "published_on": announcement.starts_on.isoformat(), "unread": read_at is None,
-                       "actions": [{"label": "Ver confirmación mensual", "url": announcement.action_url}]
-                           if announcement.action_url and announcement.action_url.startswith("/ui/monthly-attendance?") else []})
+                       "actions": _announcement_actions(announcement.action_url)})
     return result
 
 

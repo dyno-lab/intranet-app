@@ -2627,6 +2627,27 @@ SET XACT_ABORT OFF;
 """
 
 
+WORK_PLANS_SQL = """
+IF OBJECT_ID(N'dbo.faro_work_plans', N'U') IS NULL
+BEGIN
+    CREATE TABLE dbo.faro_work_plans (
+        plan_year INT NOT NULL,
+        plan_month INT NOT NULL,
+        revision INT NOT NULL,
+        version INT NOT NULL,
+        draft NVARCHAR(MAX) NULL,
+        published NVARCHAR(MAX) NULL,
+        published_at DATETIMEOFFSET NULL,
+        published_by_user_id INT NULL,
+        updated_at DATETIMEOFFSET NOT NULL,
+        updated_by_user_id INT NOT NULL,
+        CONSTRAINT PK_faro_work_plans PRIMARY KEY (plan_year, plan_month),
+        CONSTRAINT CK_faro_work_plans_month CHECK (plan_month BETWEEN 1 AND 12)
+    );
+END;
+"""
+
+
 def ensure_schema_updates() -> None:
     with engine.begin() as conn:
         conn.exec_driver_sql(PHASE1_PROPOSALS_SQL)
@@ -2645,6 +2666,7 @@ def ensure_schema_updates() -> None:
         conn.exec_driver_sql(ADM_INTERNAL_REFERRALS_SQL)
         conn.exec_driver_sql(PARTICIPANT_COURSES_SQL)
         conn.exec_driver_sql(NOTIFICATIONS_SQL)
+        conn.exec_driver_sql(WORK_PLANS_SQL)
         conn.exec_driver_sql(MONTHLY_ATTENDANCE_SQL)
         conn.exec_driver_sql(SCHOOL_OUTCOMES_SQL)
         conn.exec_driver_sql(DATA_VALIDATION_SQL)

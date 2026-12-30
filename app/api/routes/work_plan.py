@@ -1,0 +1,145 @@
+"""One monthly Faro calendar, independent of proposals and residential scope."""
+import hmac
+import secrets
+from calendar import Calendar, SUNDAY, monthrange
+from datetime import datetime, timedelta, timezone
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import HTMLResponse, Response
+from fastapi.templating import Jinja2Templates
+from sqlalchemy.orm import Session
+
+from app.api.deps import get_db
+from app.core.residential_scope import require_faro_access
+from app.core.roles import SUPERVISOR_ROLE
+from app.helpers.query_filters import OptionalQueryInt
+from app.models.user import User
+from app.services.notifications import announce_work_plan
+from app.services.participant_courses import MONTHS
+from app.services.work_plan import (
+    KINDS, PRESETS, SERVICES, WEEKDAYS, Change, change_plan, empty_plan, service_codes, weekly_dates,
+)
+from app.services.work_plan_pdf import build_work_plan_pdf
+from app.services.work_plan_store import PlanConflict, read_plan, write_plan
+
+router = APIRouter(prefix="/ui/plan-trabajo")
+templates = Jinja2Templates(directory="app/templates")
+HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+PR = timezone(timedelta(hours=-4))
+MESSAGES = {
+    "save": "Borrador guardado. Solo los supervisores pueden ver los cambios.",
+    "discard": "Borrador descartado.",
+    "publish": "Plan publicado. Todos los residenciales de Faro pueden consultarlo.",
+}
+
+
+def _supervisor(user):
+    if user.role != SUPERVISOR_ROLE:
+        raise HTTPException(403, "Solo los supervisores pueden editar el plan de trabajo.")
+
+
+def _editor(request: Request, user: User = Depends(require_faro_access)):
+    _supervisor(user)
+    token = request.session.get("work_plan_csrf")
+    supplied = request.headers.get("X-CSRF-Token", "")
+    if not token or not hmac.compare_digest(token.encode(), supplied.encode()):
+        raise HTTPException(403, "Actualiza el calendario antes de guardar.")
+    return user
+
+
+def _period(year, month):
+    if not 2000 <= year <= 2100 or not 1 <= month <= 12:
+        raise HTTPException(422, "Selecciona un mes y un año válidos.")
+
+
+@router.get("", response_class=HTMLResponse)
+def calendar_page(request: Request, year: OptionalQueryInt = None, month: OptionalQueryInt = None,
+                  day: OptionalQueryInt = None, edit: bool = False, tab: str = "calendar",
+                  db: Session = Depends(get_db), user: User = Depends(require_faro_access)):
+    if edit:
+        _supervisor(user)
+    today = datetime.now(PR).date()
+    year = today.year if year is None else year
+    month = today.month if month is None else month
+    _period(year, month)
+    state = read_plan(db, year, month)
+    editing_draft = edit and state.draft is not None
+    plan = (state.draft if editing_draft else state.published) or empty_plan()
+    days = monthrange(year, month)[1]
+    entries = {n: [] for n in range(1, days + 1)}
+    for i, event in enumerate(plan["events"]):
+        entries[event["day"]].append({**event, "index": i})
+    current = today.day if (today.year, today.month) == (year, month) else None
+    if day not in entries:
+        day = current or next((n for n in entries if entries[n]), 1)
+    status = "Enmendado" if state.version > 1 else "Publicado" if state.version else "Sin publicar"
+    context = {
+        "current_user": user, "supervisor": user.role == SUPERVISOR_ROLE, "edit": edit,
+        "year": year, "month": month, "months": MONTHS, "month_name": dict(MONTHS)[month],
+        "day": day, "today": current, "days": days, "weekdays": WEEKDAYS,
+        "weeks": Calendar(firstweekday=SUNDAY).monthdayscalendar(year, month),
+        "plan": plan, "entries": entries, "services": SERVICES, "kinds": KINDS, "service_codes": service_codes,
+        "status": "Borrador" if editing_draft else status, "version": state.version,
+        "published_at": state.published_at.astimezone(PR) if state.published_at else None,
+        "tab": tab if tab == "topics" or (edit and tab == "settings") else "calendar",
+        "notice": MESSAGES.get(request.query_params.get("result")) if user.role == SUPERVISOR_ROLE else None,
+    }
+    if edit:
+        context.update(
+            csrf=request.session.setdefault("work_plan_csrf", secrets.token_urlsafe(32)),
+            revision=state.revision, has_draft=editing_draft, presets=PRESETS,
+            repeats={d: weekly_dates(plan, d, days) for d in entries},
+        )
+    return templates.TemplateResponse(request=request, name="ui/work_plan.html", context=context, headers=HEADERS)
+
+
+@router.get("/pdf")
+def plan_pdf(year: int, month: int, draft: bool = False, db: Session = Depends(get_db),
+             user: User = Depends(require_faro_access)):
+    if draft:
+        _supervisor(user)
+    _period(year, month)
+    state = read_plan(db, year, month)
+    plan = state.draft if draft else state.published
+    if plan is None:
+        raise HTTPException(404, "No hay un plan disponible para imprimir.")
+    pdf = build_work_plan_pdf(year, month, plan, 0 if draft else state.version)
+    filename = f"plan_faro_{year}_{month:02d}{'_borrador' if draft else ''}.pdf"
+    return Response(pdf, media_type="application/pdf", headers={
+        **HEADERS, "Content-Disposition": f'inline; filename="{filename}"',
+    })
+
+
+@router.post("/{action}")
+def update(action: str, change: Change, user: User = Depends(_editor), db: Session = Depends(get_db)):
+    year, month = change.year, change.month
+    try:
+        state = read_plan(db, year, month)
+        if state.revision != change.revision:
+            raise PlanConflict
+        operation = action if action in {"publish", "discard"} else "save"
+        plan = None
+        if operation == "save":
+            source = state.draft or state.published or empty_plan()
+            try:
+                plan = change_plan(source, action, change)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
+            if plan == source:
+                raise HTTPException(422, "No hay cambios para guardar.")
+        elif operation == "publish" and state.draft is not None:
+            if not any(state.draft[k] for k in ("events", "topics", "pay", "check")):
+                raise HTTPException(422, "Añade contenido al plan antes de publicarlo.")
+            if state.draft == state.published:
+                raise HTTPException(422, "El borrador coincide con el plan publicado. Puedes descartarlo.")
+        saved = write_plan(db, year, month, change.revision, operation, user.user_id, plan)
+        if operation == "publish":
+            announce_work_plan(db, user, year, month, saved.version)
+        db.commit()
+    except PlanConflict as exc:
+        db.rollback()
+        raise HTTPException(409, "Otro supervisor cambió el plan. Actualiza la página para ver la última versión.") from exc
+    except Exception:
+        db.rollback()
+        raise
+    return {"result": operation}

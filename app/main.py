@@ -44,6 +44,7 @@ from app.api.routes.consolidated_report import router as consolidated_report_rou
 from app.api.routes.participant_courses import router as participant_courses_router
 from app.api.routes.participant_transfers import router as participant_transfers_router
 from app.api.routes.notifications import router as notifications_router
+from app.api.routes.work_plan import router as work_plan_router
 from app.api.routes.monthly_attendance import router as monthly_attendance_router
 from app.api.routes.data_validation import router as data_validation_router
 from app.api.routes.farogpt import router as farogpt_router
@@ -144,6 +145,7 @@ app.include_router(consolidated_report_router, prefix="/ui/reports", dependencie
 app.include_router(participant_courses_router, prefix="/ui/reports", dependencies=faro_dependencies)
 app.include_router(participant_transfers_router, dependencies=faro_dependencies)
 app.include_router(notifications_router)
+app.include_router(work_plan_router)
 app.include_router(monthly_attendance_router)
 app.include_router(data_validation_router)
 app.include_router(farogpt_router)
