@@ -19,7 +19,7 @@
   </header>
   <div class="wp-body">
     {% if simulation %}
-      <p class="wp-notice"><strong>Simulación.</strong> Se compara {{ 'el borrador guardado' if draft else 'el documento original' }} con las asistencias reales. Esta vista no publica ni modifica el plan.</p>
+      <p class="wp-notice"><strong>Simulación.</strong> Se compara {{ 'el borrador guardado' if draft else 'el plan de diciembre por código' }} con las asistencias reales. Esta vista no publica ni modifica el plan.</p>
     {% endif %}
     {% if report.unknown %}
       <div class="wp-notice wp-review">
@@ -116,7 +116,7 @@
         <li>Cada residencial activo se compara con las actividades con código previstas hasta el corte. Los temas, avisos y cierres quedan fuera.</li>
         {% if report.targeted %}<li>Las visitas 2B 2 que mencionan a Mayagüez, Ponce, Juana Díaz, Salinas o Guayama solo se cuentan en los municipios indicados en su título.</li>{% endif %}
         <li>Se considera la fecha de la sesión y su residencial, en todas las propuestas. Debe haber al menos un participante con asistencia confirmada.</li>
-        <li>Basta uno de los códigos de la entrada. Una sesión cubre una sola actividad. Se da prioridad a la fecha prevista y también se aceptan otras fechas del mismo mes.</li>
+        <li>Cada actividad requiere su propia sesión. Se da prioridad a la fecha prevista y también se aceptan otras fechas del mismo mes.</li>
         <li>El porcentaje compara las realizadas con las programadas. La coincidencia de códigos no verifica el contenido del taller ni mide el desempeño individual del empleado.</li>
       </ul>
     </details>

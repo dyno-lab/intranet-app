@@ -15,32 +15,8 @@ KINDS = {
     "activity": "Actividad con código",
     "notice": "Aviso o actividad sin código",
     "closed": "Feriado, concedido o vacaciones",
-    "golden": "Día de los Dorados",
+    "golden": "Texto libre destacado",
     "last": "Último día de actividades",
-}
-# Planning labels group several operational codes, even across services.
-# They are suggestions, not a link to a specific proposal or attendance record.
-PRESETS = {
-    "1A 2/9": "Visitas de promoción y seguimiento",
-    "1A 4/11": "Tutorías y estudios supervisados",
-    "1A 5/12": "STREAM",
-    "1A 6/13": "Seguimiento mensual a padres, madres y encargados",
-    "1A 7/14": "Arte, cultura, recreación y deportes",
-    "2B 2": "Visita al participante",
-    "2B 3.f": "Intercesoría para empleo",
-    "2B 6": "Talleres de microempresarismo y desarrollo",
-    "3C 4": "Talleres de prevención de embarazo y ETS",
-    "3C 5/13": "Salud, bienestar, prevención y expresión",
-    "3C 20": "Visitas a adultos",
-    "3C 20 / 4D 2": "Visitas a adultos y adultos mayores",
-    "3C 23": "Reuniones de padres de tutorías Faro Learning",
-    "3C 24": "Reuniones de juntas de residentes",
-    "3C 25": "Actividades de expresión socioemocional",
-    "3C 26": "Salud, bienestar y prevención",
-    "3C 31 / 4D 11": "Arte, cultura, recreación y deportes",
-    "4D 2": "Visitas a adultos mayores",
-    "4D 6": "Actividades de expresión socioemocional",
-    "4D 11": "Arte, cultura, recreación y deportes",
 }
 
 
@@ -52,8 +28,8 @@ class Change(BaseModel):
     day: int | None = Field(default=None, ge=1, le=31)
     index: int | None = Field(default=None, ge=0)
     kind: Literal["activity", "notice", "closed", "golden", "last"] = "activity"
-    name: str = Field(default="", max_length=125)
-    code: str = Field(default="", max_length=40)
+    name: str = Field(default="", max_length=255)
+    activity_code_id: int | None = Field(default=None, gt=0)
     repeat: bool = False
     value: str = Field(default="", max_length=48)
     pay: list[int] = Field(default_factory=list, max_length=31)
@@ -73,23 +49,72 @@ def weekly_dates(plan, day, days):
 _SERVICE = re.compile(r"(?:^|[/,+-])\s*(1A|2B|3C|4D)(?=\s|$|[/,+-])", re.I)
 
 
+def primary_service(code):
+    return code[:2].upper() if code[:2].upper() in SERVICES else "Otros"
+
+
 def service_codes(items):
     return {key.upper() for item in items for key in _SERVICE.findall(item["code"])}
 
 
-def _code(text):
-    code = " ".join(text.split())
-    if code[:2].upper() not in SERVICES or not _SERVICE.match(code) or not re.fullmatch(r"[a-zA-Z0-9 ./,+-]+", code):
-        raise ValueError("Usa un código de 1A, 2B, 3C o 4D. Puedes combinar códigos con /.")
-    return _SERVICE.sub(lambda m: m[0].upper(), code)
+def plan_code(raw):
+    """Keep the calendar's service notation, e.g. 2.f.3 becomes 2B 3.f."""
+    code = raw.strip()
+    match = re.fullmatch(r"([1-4])\.([a-z])\.(\d+)", code.casefold())
+    if not match:
+        return code
+    service = SERVICES[int(match[1]) - 1]
+    suffix = "" if match[2] == service[1].lower() else "." + match[2]
+    return f"{service} {match[3]}{suffix}"
+
+
+def _single_activity(activity):
+    return bool(activity and activity.is_active and activity.code.strip()
+                and not re.search(r"[/,+]", activity.code))
+
+
+def catalog_groups(activities):
+    groups = {s: [] for s in (*SERVICES, "Otros")}
+    for activity in activities:
+        if not _single_activity(activity):
+            continue
+        code = plan_code(activity.code)
+        name = " ".join((activity.description or "").split())
+        groups[primary_service(code)].append({
+            "id": activity.activity_code_id, "raw": activity.code.strip(), "code": code, "name": name,
+        })
+    for entries in groups.values():
+        entries.sort(key=lambda a: [int(p) if p.isdigit() else p for p in re.split(r"(\d+)", a["code"].casefold())])
+    return groups
+
+
+def individual_entries(plan):
+    """Expand legacy calendar shorthand on a working copy, never on a published snapshot."""
+    def split(item):
+        if item.get("activity_code_id") or not re.search(r"[/,+]", item["code"]):
+            return [item]
+        service = None
+        result = []
+        for part in re.split(r"[/,+]", item["code"]):
+            match = re.fullmatch(r"(?:(1A|2B|3C|4D)\s+)?(\d+\.?[a-z]?)", part.strip(), re.I)
+            if not match or not (match[1] or service):
+                return [item]
+            service = (match[1] or service).upper()
+            result.append({**item, "code": f"{service} {match[2]}"})
+        return result
+
+    return {**plan, **{key: [part for item in plan[key] for part in split(item)]
+                       for key in ("events", "topics")}}
 
 
 def _same(row, other):
+    if row.get("activity_code_id") and other.get("activity_code_id") and row["activity_code_id"] != other["activity_code_id"]:
+        return False
     return all(row[k].casefold() == v.casefold() if isinstance(v, str) else row[k] == v
-               for k, v in other.items())
+               for k, v in other.items() if k != "activity_code_id")
 
 
-def change_plan(source, action: str, change: Change):
+def change_plan(source, action: str, change: Change, *, activity=None):
     plan = deepcopy(source)
     days = monthrange(change.year, change.month)[1]
     if action == "settings":
@@ -116,8 +141,13 @@ def change_plan(source, action: str, change: Change):
     name = " ".join(change.name.split())
     if not name or not name.isprintable():
         raise ValueError("Escribe el texto de la actividad, el tema o el aviso.")
-    code = _code(change.code) if is_topic or change.kind == "activity" else ""
-    item = {"name": name, "code": code}
+    item = {"name": name, "code": ""}
+    if is_topic or change.kind == "activity":
+        if not _single_activity(activity) or activity.activity_code_id != change.activity_code_id:
+            raise ValueError("Selecciona una actividad activa del catálogo de Faro.")
+        item.update(code=plan_code(activity.code), activity_code_id=activity.activity_code_id)
+    elif change.activity_code_id is not None:
+        raise ValueError("El texto libre y los avisos no llevan código de actividad.")
     if not is_topic:
         if not change.day or change.day > days:
             raise ValueError("Selecciona un día válido del mes.")

@@ -160,8 +160,13 @@ def monthly_progress(db: Session, user: User, year: int, month: int, plan: dict,
         if date(year, month, event["day"]) > end:
             upcoming += 1
             continue
-        codes = set().union(*activity_options(event["code"]))
-        candidates = set().union(*(ids[c] for c in codes))
+        selected = event.get("activity_code_id")
+        if selected is not None:
+            candidates = {selected} if selected in catalog else set()
+            codes = {catalog[selected].strip().casefold()} if candidates else set()
+        else:
+            codes = set().union(*activity_options(event["code"]))
+            candidates = set().union(*(ids[c] for c in codes))
         if not candidates:
             unknown.append(event)
             continue

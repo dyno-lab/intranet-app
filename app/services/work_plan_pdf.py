@@ -14,6 +14,8 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfgen.canvas import Canvas
 from reportlab.platypus import Paragraph
 
+from app.services.work_plan import primary_service
+
 _IMAGES = Path(__file__).resolve().parents[1] / "static" / "img"
 _MONTHS = ("", "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio", "Julio", "Agosto",
            "Septiembre", "Octubre", "Noviembre", "Diciembre")
@@ -85,12 +87,13 @@ def _dates(days):
 def _legend(plan, size, summary):
     width = _WIDTH / 3 - 10
     columns = []
-    for group in (("1A", "2B"), ("3C",), ("4D",)):
+    extra = ("Otros",) if any(primary_service(t["code"]) == "Otros" for t in plan["topics"]) else ()
+    for group in (("1A", "2B"), ("3C", *extra), ("4D",)):
         lines = []
         for code in group:
-            entries = [item for item in plan["topics"] if item["code"].upper().startswith(code)]
+            entries = [item for item in plan["topics"] if primary_service(item["code"]) == code]
             lines.append(_line(f"<b> Servicio {code}</b>", width, size + 1,
-                               background=_BANDS[code], white=code == "2B"))
+                               background=_BANDS.get(code, "#DCE6EE"), white=code == "2B"))
             if entries and summary:
                 lines.append(_line(f"{len(entries)} en el anexo", width, size))
             elif entries:

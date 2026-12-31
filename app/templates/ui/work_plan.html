@@ -1,7 +1,7 @@
 {% extends "ui/_base.html" %}
 {% block title %}Plan de trabajo mensual | Faro de Esperanza{% endblock %}
 {% block content %}
-<link rel="stylesheet" href="/static/css/work-plan.css?v=1">
+<link rel="stylesheet" href="/static/css/work-plan.css?v=2">
 {% set path = '/ui/plan-trabajo' %}
 {% set period = 'year=' ~ year ~ '&month=' ~ month %}
 {% set mode = '&edit=true' if edit else '' %}
@@ -16,10 +16,10 @@
   {% for item in items %}
     {% set idx = loop.index0 if topic else item.index %}
     <div class="wp-row {{ 'wp-golden' if item.kind == 'golden' else '' }}"
-      {% if topic %}data-service="{{ item.code[:2] }}"{% endif %}>
+      {% if topic %}data-service="{{ primary_service(item.code) }}"{% endif %}>
       <div>
         {% if item.kind == 'golden' %}<i class="bi bi-star-fill" aria-hidden="true"></i>
-        {% elif item.code %}<b class="wp-tag wp-{{ item.code[:2] }}">{{ item.code }}</b>
+        {% elif item.code %}<b class="wp-tag wp-{{ primary_service(item.code) }}">{{ item.code }}</b>
         {% elif item.kind != 'last' %}<span class="wp-label">{{ 'Cierre' if item.kind == 'closed' else 'Aviso' }}</span>
         {% endif %}
         <span class="wp-text">{{ item.name }}</span>
@@ -50,26 +50,29 @@
       <select name="kind">{% for k, name in kinds.items() %}<option value="{{ k }}">{{ name }}</option>{% endfor %}</select>
     </label>
   {% endif %}
-  <label class="wp-field" data-code>Servicio y actividad
-    <select data-choose required>
-      <option value="">Selecciona una actividad</option>
-      <option value="other">Otro código o combinación</option>
-      {% if plan.topics and not topic %}
-        <optgroup label="Temas del mes">
-          {% for item in plan.topics %}<option value="{{ item.code }}" data-name="{{ item.name }}">{{ item.code }} · {{ item.name }}</option>{% endfor %}
-        </optgroup>
-      {% endif %}
-      <optgroup label="Actividades frecuentes">
-        {% for code, name in presets.items() %}<option value="{{ code }}" data-name="{{ name }}">{{ code }} · {{ name }}</option>{% endfor %}
-      </optgroup>
-    </select>
+  <div data-code>
+    <label class="wp-field">Buscar actividad
+      <input type="search" data-search placeholder="Código o nombre de la actividad" autocomplete="off">
+    </label>
+    <label class="wp-field">Servicio y actividad
+      <select data-choose required>
+        <option value="">Selecciona una actividad</option>
+        {% for service, group in catalog.items() if group %}
+          <optgroup label="{{ 'Servicio ' ~ service if service != 'Otros' else service }}">
+            {% for a in group %}
+              <option value="{{ a.id }}" data-activity-id="{{ a.id }}" data-service-key="{{ service }}"
+                data-plan-code="{{ a.code }}" data-name="{{ a.name }}">{{ a.raw }}{% if a.name %} · {{ a.name }}{% endif %}</option>
+            {% endfor %}
+          </optgroup>
+        {% endfor %}
+      </select>
+      <span class="wp-muted" data-results aria-live="polite"></span>
+    </label>
+  </div>
+  <label class="wp-field"><span data-name-label>{{ 'Tema del mes' if topic else 'Actividad, tema o aviso' }}</span>
+    <textarea rows="3" name="name" required maxlength="255" placeholder="{{ 'Escribe el tema para este servicio' if topic else 'Describe la actividad o el aviso' }}"></textarea>
   </label>
-  <label class="wp-field" data-custom hidden>Código de servicio
-    <input type="text" name="code" maxlength="40" placeholder="Ej. 1A 4/11 o 3C 31 / 4D 11.a" disabled>
-  </label>
-  <label class="wp-field">{{ 'Tema del mes' if topic else 'Actividad, tema o aviso' }}
-    <textarea rows="3" name="name" required maxlength="125" placeholder="{{ 'Escribe el tema para este servicio' if topic else 'Describe la actividad o el aviso' }}"></textarea>
-  </label>
+  {% if not topic %}<p class="wp-muted" data-highlight hidden>Se mostrará con una estrella en el calendario y resaltado en el PDF. No cuenta para el cumplimiento.</p>{% endif %}
   <div class="wp-scope">
     <strong><i class="bi bi-layers"></i> Todos los residenciales de Faro</strong>
     {% if not topic %}
@@ -140,7 +143,7 @@
     <div class="wp-notice wp-error" role="alert" hidden><span></span> <a href="" hidden>Actualizar página</a></div>
     {% if example %}
       <div class="wp-line wp-notice">
-        <span>Copia del documento original de diciembre de 2026. Solo visible para supervisión y administración.</span>
+        <span>Plan de diciembre de 2026 con una entrada por código. Solo visible para supervisión y administración.</span>
         {% if can_copy %}<button class="wp-btn wp-main" type="button" data-copy>Usar como borrador</button>{% endif %}
       </div>
     {% endif %}
@@ -167,7 +170,7 @@
                 {% set kinds_today = items|map(attribute='kind')|list %}
                 {% set codes = service_codes(items) %}
                 {% set closed = items|selectattr('kind','eq','closed')|first %}
-                {% set first = closed or items|rejectattr('kind','eq','golden')|first %}
+                {% set first = closed or items|first %}
                 {% set label = weekdays[loop.index0] ~ ' ' ~ d ~ ' de ' ~ month_name|lower %}
                 <button type="button" data-date="{{ d }}" data-label="{{ label }}" aria-label="{{ label }}, {{ items|length }} entradas"
                   class="wp-day {{ 'wp-weekend' if loop.first or loop.last }} {{ 'wp-closed' if closed }}"
@@ -189,7 +192,7 @@
           {% if not edit %}
             <div class="wp-flex wp-legend">Servicios
               {% for k in services %}<span class="wp-key wp-{{ k }}">{{ k }}</span>{% endfor %}
-              <span><span class="wp-star">★</span> Día de los Dorados</span>
+              {% if plan.events|selectattr('kind','eq','golden')|first %}<span><span class="wp-star">★</span> Texto destacado</span>{% endif %}
             </div>
           {% endif %}
         {% if not edit %}</section><section class="wp-panel wp-agenda">{% endif %}
@@ -209,7 +212,7 @@
       <div class="wp-grid {{ 'wp-edit' if edit }}" data-view="topics" hidden>
         <section class="wp-panel wp-topics">
           <div class="wp-flex">
-            {% for k in services %}
+            {% for k in topic_services %}
               <button class="wp-btn wp-key wp-{{ k }}" data-filter="{{ k }}" type="button">Servicio {{ k }}</button>
             {% endfor %}
           </div>
@@ -256,5 +259,5 @@
     <noscript>Activa JavaScript para consultar la agenda de cada día y los temas del mes.</noscript>
   </div>
 </section>
-<script src="/static/js/work-plan.js?v=2" defer></script>
+<script src="/static/js/work-plan.js?v=3" defer></script>
 {% endblock %}

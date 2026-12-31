@@ -79,7 +79,7 @@ def write_plan(
         changes["draft"] = None
         if action == "publish":
             changes.update(
-                published=_c.draft, version=_c.version + 1,
+                published=plan if plan is not None else _c.draft, version=_c.version + 1,
                 published_at=now, published_by_user_id=actor_id,
             )
     row = db.execute(statement.values(**changes).returning(*_fields)).one_or_none()

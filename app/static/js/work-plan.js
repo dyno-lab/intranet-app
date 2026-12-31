@@ -88,20 +88,75 @@
     if (item) form.dataset.index = index;
     else delete form.dataset.index;
     form.elements.name.value = item?.name || '';
-    form.elements.code.value = item?.code || '';
-    picker.value = item?.code || '';
-    if (item?.code && !picker.value) picker.value = 'other';
+    picker.value = catalogOption(picker, item)?.value || '';
+    filterCatalog(form);
     syncFields(form);
+    if (item?.code && !picker.value) {
+      form.querySelector('[data-results]').textContent = 'Código anterior ' + item.code + ' · Selecciona la actividad del catálogo para guardar.';
+    }
+  }
+
+  const searchable = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/[^a-z0-9]/g, '');
+
+  function catalogOption(picker, item) {
+    if (!item?.code) return null;
+    const matches = Array.from(picker.querySelectorAll('option[data-activity-id]')).filter(opt =>
+      item.activity_code_id ? opt.value === String(item.activity_code_id) : opt.dataset.planCode === item.code
+    );
+    return matches.length === 1 ? matches[0] : null;
+  }
+
+  function addTopicChoices(picker) {
+    const group = document.createElement('optgroup');
+    group.label = 'Temas del mes';
+    data.topics.forEach((topic, index) => {
+      const activity = catalogOption(picker, topic);
+      if (!activity) return;
+      const option = new Option(topic.code + ' · ' + topic.name, 'topic-' + index);
+      option.dataset.topicId = activity.value;
+      option.dataset.planCode = topic.code;
+      option.dataset.name = topic.name;
+      group.append(option);
+    });
+    if (group.childElementCount) picker.options[0].after(group);
+  }
+
+  function filterCatalog(form) {
+    const query = searchable(form.querySelector('[data-search]').value);
+    const picker = form.querySelector('[data-choose]');
+    const matches = new Set();
+    for (const group of picker.querySelectorAll('optgroup')) {
+      let found = 0;
+      for (const opt of group.children) {
+        opt.hidden = !!query && !searchable(opt.textContent).includes(query) &&
+          !searchable(opt.dataset.planCode).includes(query);
+        if (!opt.hidden) {
+          matches.add(opt.dataset.topicId || opt.value);
+          found++;
+        }
+      }
+      group.hidden = found === 0;
+    }
+    if (picker.selectedOptions[0]?.hidden) picker.value = '';
+    const count = matches.size;
+    form.querySelector('[data-results]').textContent = count
+      ? count + (count === 1 ? ' actividad disponible' : ' actividades disponibles')
+      : (query ? 'Sin coincidencias. Prueba otro código o nombre.' : 'No hay actividades activas en el catálogo.');
   }
 
   function syncFields(form) {
     const picker = form.querySelector('[data-choose]');
     const coded = form === forms.topic || form.elements.kind.value === 'activity';
     form.querySelector('[data-code]').hidden = picker.disabled = !coded;
-    const custom = coded && picker.value === 'other';
-    form.querySelector('[data-custom]').hidden = form.elements.code.disabled = !custom;
-    form.elements.code.required = custom;
-    if (form === forms.event) syncRepeat();
+    form.querySelector('[data-search]').disabled = !coded;
+    if (form === forms.event) {
+      const highlight = form.elements.kind.value === 'golden';
+      form.querySelector('[data-highlight]').hidden = !highlight;
+      form.querySelector('[data-name-label]').textContent = highlight ? 'Texto para destacar' : 'Actividad, tema o aviso';
+      form.elements.name.placeholder = highlight ? 'Escribe el texto que aparecerá en el calendario' : 'Describe la actividad o el aviso';
+      syncRepeat();
+    }
   }
 
   all('.wp-tabs button').forEach(btn => btn.addEventListener('click', () => {
@@ -140,7 +195,7 @@
       if (action !== 'publish') {
         query.set('edit', 'true');
         query.set('tab', tab);
-        if (tab === 'topics') query.set('service', fields.code?.slice(0, 2).toUpperCase() || find('[data-filter][aria-pressed=true]').dataset.filter);
+        if (tab === 'topics') query.set('service', forms.topic.querySelector('[data-choose]').selectedOptions[0]?.dataset.serviceKey || find('[data-filter][aria-pressed=true]').dataset.filter);
       }
       dirty = false;
       window.location.replace('/ui/plan-trabajo?' + query);
@@ -161,7 +216,9 @@
     all('form[data-action]').forEach(form => {
       const action = form.dataset.action;
       forms[action] = form;
-      form.addEventListener('input', () => { dirty = true; });
+      form.addEventListener('input', e => {
+        if (!e.target.matches('[data-search]')) dirty = true;
+      });
       form.addEventListener('submit', e => {
         e.preventDefault();
         const input = new FormData(form);
@@ -170,7 +227,8 @@
           return;
         }
         const picker = form.querySelector('[data-choose]');
-        const fields = {name: input.get('name'), code: picker.disabled ? '' : (input.get('code') ?? picker.value)};
+        const fields = {name: input.get('name')};
+        if (!picker.disabled) fields.activity_code_id = Number(picker.selectedOptions[0].dataset.topicId || picker.value);
         if (form.dataset.index) fields.index = Number(form.dataset.index);
         if (action === 'event') Object.assign(fields, {
           day: fields.index === undefined ? day : Number(input.get('day')),
@@ -180,16 +238,28 @@
       });
       if (action === 'settings') return;
       const picker = form.querySelector('[data-choose]');
+      const search = form.querySelector('[data-search]');
+      if (action === 'event') addTopicChoices(picker);
+      search.addEventListener('input', () => filterCatalog(form));
+      search.addEventListener('keydown', e => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          picker.focus();
+        }
+      });
+      filterCatalog(form);
       picker.addEventListener('change', () => {
         syncFields(form);
-        const suggested = picker.selectedOptions[0]?.dataset.name;
-        if (suggested && (action === 'event' || !form.elements.name.value)) form.elements.name.value = suggested;
+        const suggested = picker.selectedOptions[0]?.dataset.name || '';
+        if (action === 'event' || !form.elements.name.value) form.elements.name.value = suggested;
       });
       if (action === 'event') {
         form.elements.kind.addEventListener('change', () => {
           const option = form.elements.kind.selectedOptions[0];
-          form.elements.name.value = ['golden', 'last'].includes(option.value) ? option.textContent : '';
+          form.elements.name.value = option.value === 'last' ? option.textContent : '';
           picker.value = '';
+          search.value = '';
+          filterCatalog(form);
           syncFields(form);
         });
       }
@@ -227,5 +297,5 @@
   showDay(day);
   showTab(tab);
   const service = new URLSearchParams(location.search).get('service');
-  showService(['1A', '2B', '3C', '4D'].includes(service) ? service : (find('[data-service]')?.dataset.service || '1A'));
+  showService(Array.from(all('[data-filter]')).some(btn => btn.dataset.filter === service) ? service : (find('[data-service]')?.dataset.service || '1A'));
 })();

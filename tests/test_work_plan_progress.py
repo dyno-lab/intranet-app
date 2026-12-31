@@ -123,6 +123,35 @@ class MonthlyProgressTests(unittest.TestCase):
         self.db.commit()
         self.assertEqual({r["name"]: r["done"] for r in self.report()["rows"]}, {"Origen": 2, "Destino": 0})
 
+    def test_exact_catalog_selection_is_not_an_alias_or_a_free_text_event(self):
+        self.f.code.code = "3.a.31"
+        other = ActivityCode(code="3.c.31")
+        self.db.add(other)
+        self.db.flush()
+        self.plan["events"] = [
+            {"day": 9, "code": "", "name": "Día de lectura", "kind": "golden"},
+            {**entry(10, "3C 31"), "activity_code_id": other.activity_code_id},
+        ]
+        result = self.report()
+        self.assertEqual((result["done"], result["total"]), (0, 2))
+        self.plan["events"][1].pop("activity_code_id")
+        self.assertEqual(self.report()["done"], 1)
+
+    def test_split_december_tutoring_requires_both_codes_not_two_sessions_of_one(self):
+        from app.services.work_plan import individual_entries
+        self.f.code.code = "1.a.4"
+        other = ActivityCode(code="1.a.11")
+        self.db.add(other)
+        self.db.flush()
+        self.plan["events"] = [entry(10, "1A 4/11")]
+        self.plan = individual_entries(self.plan)
+        second = self.f.make_session(self.f.a.residential_id, date(2026, 9, 12))
+        self.db.add(Attendance(participant_id=self.f.participant.participant_id,
+                               session_id=second.session_id, attended=True))
+        self.assertEqual(self.report()["done"], 1)
+        second.activity_code_id = other.activity_code_id
+        self.assertEqual(self.report()["done"], 2)
+
     def test_december_example_uses_catalog_and_only_relevant_visits(self):
         from app.services.full_monthly_report_checklist_goals import AS_NEEDED, FIXED_TARGETS
         plan = work_plan._example(self.f.actor, 2026, 12)
@@ -130,9 +159,9 @@ class MonthlyProgressTests(unittest.TestCase):
         result = monthly_progress(self.db, self.f.actor, 2026, 12, plan, today=date(2027, 1, 1))
         self.assertFalse(result["unknown"])
         self.assertTrue(result["targeted"])
-        self.assertEqual(result["total"], 82)
+        self.assertEqual(result["total"], 128)
         for row in result["rows"]:
-            self.assertEqual(row["total"], 41)
+            self.assertEqual(row["total"], 64)
             visits = [d["event"]["day"] for d in row["details"] if d["event"]["code"] == "2B 2"]
             self.assertEqual(visits, [3] if row["municipality"] == "Ponce" else [2])
 

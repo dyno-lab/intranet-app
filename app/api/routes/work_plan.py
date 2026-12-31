@@ -9,16 +9,19 @@ from pathlib import Path
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, Response
 from fastapi.templating import Jinja2Templates
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
 from app.core.residential_scope import require_faro_access
 from app.helpers.query_filters import OptionalQueryInt
+from app.models.activity_code import ActivityCode
 from app.models.user import User
 from app.services.notifications import announce_work_plan
 from app.services.participant_courses import MONTHS
 from app.services.work_plan import (
-    KINDS, PLAN_EDITOR_ROLES, PRESETS, SERVICES, WEEKDAYS, Change, change_plan, empty_plan, service_codes, weekly_dates,
+    KINDS, PLAN_EDITOR_ROLES, SERVICES, WEEKDAYS, Change, catalog_groups, change_plan, empty_plan,
+    individual_entries, primary_service, service_codes, weekly_dates,
 )
 from app.services.work_plan_pdf import build_work_plan_pdf
 from app.services.work_plan_progress import monthly_progress
@@ -43,7 +46,11 @@ def _example(user, year, month):
     if (year, month) != EXAMPLE_MONTH:
         raise HTTPException(422, "La copia corresponde a diciembre de 2026.")
     path = Path(__file__).resolve().parents[2] / "assets" / "work-plans" / "2026-12.json"
-    return json.loads(path.read_text(encoding="utf-8"))
+    return individual_entries(json.loads(path.read_text(encoding="utf-8")))
+
+
+def _draft(state):
+    return individual_entries(state.draft) if state.draft is not None else None
 
 
 def _require_editor(user):
@@ -83,6 +90,8 @@ def calendar_page(request: Request, year: OptionalQueryInt = None, month: Option
         example = True
     editing_draft = edit and state.draft is not None
     plan = (state.draft if editing_draft else state.published) or empty_plan()
+    if edit:
+        plan = individual_entries(plan)
     if example:
         plan = _example(user, year, month)
     days = monthrange(year, month)[1]
@@ -99,6 +108,9 @@ def calendar_page(request: Request, year: OptionalQueryInt = None, month: Option
         "day": day, "today": current, "days": days, "weekdays": WEEKDAYS,
         "weeks": Calendar(firstweekday=SUNDAY).monthdayscalendar(year, month),
         "plan": plan, "entries": entries, "services": SERVICES, "kinds": KINDS, "service_codes": service_codes,
+        "primary_service": primary_service,
+        "topic_services": (*SERVICES, "Otros") if any(
+            primary_service(t["code"]) == "Otros" for t in plan["topics"]) else SERVICES,
         "status": "Vista previa" if example else "Borrador" if editing_draft else status,
         "example": example, "version": 0 if example else state.version,
         "can_copy": example and can_edit and not state.published and not state.draft,
@@ -110,8 +122,9 @@ def calendar_page(request: Request, year: OptionalQueryInt = None, month: Option
         context.update(csrf=request.session.setdefault("work_plan_csrf", secrets.token_urlsafe(32)),
                        revision=state.revision)
     if edit:
+        activities = db.scalars(select(ActivityCode).where(ActivityCode.is_active == True))  # noqa: E712
         context.update(
-            has_draft=editing_draft, presets=PRESETS,
+            has_draft=editing_draft, catalog=catalog_groups(activities),
             repeats={d: weekly_dates(plan, d, days) for d in entries},
         )
     return templates.TemplateResponse(request=request, name="ui/work_plan.html", context=context, headers=HEADERS)
@@ -130,7 +143,7 @@ def progress_page(request: Request, year: int, month: int, draft: bool = False, 
         source = "Ejemplo de diciembre"
     else:
         state = read_plan(db, year, month)
-        plan = state.draft if draft else state.published
+        plan = _draft(state) if draft else state.published
         source = "Borrador guardado" if draft else f"Plan publicado · Versión {state.version}"
     if plan is None:
         raise HTTPException(404, "No hay un plan disponible para esa selección.")
@@ -154,7 +167,7 @@ def plan_pdf(year: int, month: int, draft: bool = False, example: bool = False, 
         version = 0
     else:
         state = read_plan(db, year, month)
-        plan = state.draft if draft else state.published
+        plan = _draft(state) if draft else state.published
         version = 0 if draft else state.version
     if plan is None:
         raise HTTPException(404, "No hay un plan disponible para imprimir.")
@@ -179,17 +192,19 @@ def update(action: str, change: Change, user: User = Depends(_editor), db: Sessi
                 raise HTTPException(409, "Ya hay un plan o borrador para este mes. Se conserva su contenido.")
             plan = _example(user, year, month)
         elif operation == "save":
-            source = state.draft or state.published or empty_plan()
+            source = individual_entries(state.draft or state.published or empty_plan())
+            activity = db.get(ActivityCode, change.activity_code_id) if change.activity_code_id else None
             try:
-                plan = change_plan(source, action, change)
+                plan = change_plan(source, action, change, activity=activity)
             except ValueError as exc:
                 raise HTTPException(422, str(exc)) from exc
             if plan == source:
                 raise HTTPException(422, "No hay cambios para guardar.")
         elif operation == "publish" and state.draft is not None:
+            plan = _draft(state)
             if not any(state.draft[k] for k in ("events", "topics", "pay", "check")):
                 raise HTTPException(422, "Añade contenido al plan antes de publicarlo.")
-            if state.draft == state.published:
+            if plan == state.published:
                 raise HTTPException(422, "El borrador coincide con el plan publicado. Puedes descartarlo.")
         saved = write_plan(db, year, month, change.revision, operation, user.user_id, plan)
         if operation == "publish":
