@@ -109,6 +109,54 @@ class WorkPlanRouteTests(unittest.TestCase):
         self.assertIsNone(read_plan(self.db, 2026, 12).draft)
         self.assertIsNone(self.db.scalar(select(FaroAnnouncement)))
 
+    def test_december_copy_is_a_preview_not_a_publication(self):
+        for role in ("admin", "supervisor"):
+            self.actor.role = role
+            page = self.client.get(self.path + self.month)
+            self.assertIn("Vista previa", page.text)
+            self.assertIn("La ciencia de la Navidad", page.text)
+            self.assertEqual("Usar como borrador" in page.text, role == "supervisor")
+            self.assertEqual("data-csrf=" in page.text, role == "supervisor")
+            response = self.client.get(self.path + "/pdf" + self.month + "&example=true")
+            self.assertEqual(response.status_code, 200)
+            pages = PdfReader(BytesIO(response.content)).pages
+            self.assertEqual(len(pages), 1)
+            self.assertIn("Borrador", pages[0].extract_text())
+            self.assertEqual(self.client.get(self.path + "/pdf" + self.month).status_code, 404)
+        for role in ("user", "viewer"):
+            self.actor.role = role
+            self.assertNotIn("La ciencia de la Navidad", self.client.get(self.path + self.month).text)
+            for suffix in ("", "/pdf"):
+                self.assertEqual(self.client.get(self.path + suffix + self.month + "&example=true").status_code, 403)
+            self.assertEqual(self.change("copy", 0).status_code, 403)
+        self.actor.role = "admin"
+        self.assertEqual(self.change("copy", 0).status_code, 403)
+        self.assertIsNone(self.db.scalar(select(WorkPlan)))
+        self.assertIsNone(self.db.scalar(select(FaroAnnouncement)))
+
+    def test_copy_preserves_december_schedule_and_never_replaces_real_work(self):
+        self.assertEqual(self.change("copy", 0, month=11).status_code, 422)
+        self.assertEqual(self.change("copy", 0, year=2027).status_code, 422)
+        self.assertEqual(self.change("copy", 0).status_code, 200)
+        plan = read_plan(self.db, 2026, 12).draft
+        self.assertEqual((plan["value"], plan["pay"], plan["check"]), ("Todos", [4, 18], [14, 28]))
+        self.assertEqual(len(plan["events"]), 67)
+        self.assertEqual(len(plan["topics"]), 16)
+        for kind, dates in (("golden", [3, 10, 17]), ("last", [17]), ("closed", [21, 22, 23, 24, 25, 31])):
+            self.assertEqual([e["day"] for e in plan["events"] if e["kind"] == kind], dates)
+        self.assertIn("Microempresarismo y/o desarrollo de destrezas",
+                      [e["name"] for e in plan["events"] if e["day"] == 9 and e["code"] == "2B 6"])
+        self.assertEqual(self.change("copy", 0).status_code, 409)
+        self.assertEqual(self.change("settings", 1, value="Nuevo valor").status_code, 200)
+        self.assertEqual(self.change("copy", 2).status_code, 409)
+        self.assertEqual(read_plan(self.db, 2026, 12).draft["value"], "Nuevo valor")
+        self.assertIsNone(self.db.scalar(select(FaroAnnouncement)))
+        self.assertEqual(self.change("publish", 2).status_code, 200)
+        self.assertEqual(self.change("copy", 3).status_code, 409)
+        self.assertIn("Nuevo valor", self.client.get(self.path + self.month).text)
+        self.assertNotIn("Usar como borrador", self.client.get(self.path + self.month + "&example=true").text)
+        self.assertIn("Nuevo valor", self.pdf())
+
     def test_session_periods_and_program_access(self):
         self.token = "wrong"
         self.assertEqual(self.change("settings", 0, value="Valor").status_code, 403)

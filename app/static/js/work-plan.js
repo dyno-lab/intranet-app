@@ -156,6 +156,7 @@
     }
   }
 
+  find('[data-copy]')?.addEventListener('click', () => save('copy'));
   if (data) {
     all('form[data-action]').forEach(form => {
       const action = form.dataset.action;

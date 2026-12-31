@@ -84,7 +84,7 @@
 </form>
 {% endmacro %}
 <section class="wp" id="work-plan" data-year="{{ year }}" data-month="{{ month }}" data-day="{{ day }}"
-         data-tab="{{ tab }}" {% if edit %}data-revision="{{ revision }}" data-csrf="{{ csrf }}"{% endif %}>
+         data-tab="{{ tab }}" {% if edit or can_copy %}data-revision="{{ revision }}" data-csrf="{{ csrf }}"{% endif %}>
   <header class="wp-header wp-line">
     <div class="wp-flex">
       <span class="wp-logo"><i class="bi bi-calendar3"></i></span>
@@ -97,9 +97,11 @@
       <span class="wp-role"><i class="bi bi-{{ 'pencil' if edit else 'eye' }}"></i>
         {% if edit %}Supervisor · Edición{% elif supervisor %}Supervisor · Consulta{% elif current_user.role == 'admin' %}Administrador · Solo lectura{% else %}Empleado · Solo lectura{% endif %}
       </span>
-      {% if supervisor %}
+      {% if example and not can_copy and (current_user.role == 'supervisor' or published_at) %}
+        <a class="wp-btn" href="{{ path }}?{{ period }}{{ '&edit=true' if supervisor else '' }}">Volver al plan</a>
+      {% elif supervisor %}
         <a class="wp-btn" data-switch href="{{ path }}?{{ period }}{{ '' if edit else '&edit=true' }}&day={{ day }}">
-          {{ 'Ver como empleado' if edit else ('Editar plan' if version else 'Preparar plan') }}
+          {{ 'Preparar en blanco' if example else 'Ver como empleado' if edit else ('Editar plan' if version else 'Preparar plan') }}
         </a>
       {% endif %}
     </div>
@@ -124,14 +126,20 @@
       </div>
       <div class="wp-flex">
         {% if plan.value %}<span class="wp-muted">Valor del mes <strong>{{ plan.value }}</strong></span>{% endif %}
-        {% if version or has_draft %}
-          <a class="wp-btn" href="{{ path }}/pdf?{{ period }}{{ '&draft=true' if has_draft else '' }}" target="_blank" rel="noopener"><i class="bi bi-printer"></i> {{ 'Imprimir borrador' if has_draft else 'Imprimir / PDF' }}</a>
+        {% if version or has_draft or example %}
+          <a class="wp-btn" href="{{ path }}/pdf?{{ period }}{{ '&example=true' if example else '&draft=true' if has_draft else '' }}" target="_blank" rel="noopener"><i class="bi bi-printer"></i> {{ 'Imprimir borrador' if has_draft else 'Imprimir / PDF' }}</a>
         {% endif %}
       </div>
     </div>
     {% if notice %}<p class="wp-notice" role="status">{{ notice }}</p>{% endif %}
     <div class="wp-notice wp-error" role="alert" hidden><span></span> <a href="" hidden>Actualizar página</a></div>
-    {% if not version and not edit %}
+    {% if example %}
+      <div class="wp-line wp-notice">
+        <span>Copia del documento original de diciembre de 2026. Solo visible para supervisión y administración.</span>
+        {% if can_copy %}<button class="wp-btn wp-main" type="button" data-copy>Usar como borrador</button>{% endif %}
+      </div>
+    {% endif %}
+    {% if not version and not edit and not example %}
       <div class="wp-panel wp-blank">
         <i class="bi bi-calendar3"></i>
         <h2>El plan de {{ month_name|lower }} todavía no se ha publicado</h2>
@@ -243,5 +251,5 @@
     <noscript>Activa JavaScript para consultar la agenda de cada día y los temas del mes.</noscript>
   </div>
 </section>
-<script src="/static/js/work-plan.js?v=1" defer></script>
+<script src="/static/js/work-plan.js?v=2" defer></script>
 {% endblock %}
