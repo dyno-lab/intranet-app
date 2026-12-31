@@ -95,11 +95,13 @@
     </div>
     <div class="wp-flex">
       <span class="wp-role"><i class="bi bi-{{ 'pencil' if edit else 'eye' }}"></i>
-        {% if edit %}Supervisor · Edición{% elif supervisor %}Supervisor · Consulta{% elif current_user.role == 'admin' %}Administrador · Solo lectura{% else %}Empleado · Solo lectura{% endif %}
+        {% if can_edit %}
+          {{ 'Administrador' if current_user.role == 'admin' else 'Supervisor' }} · {{ 'Edición' if edit else 'Consulta' }}
+        {% else %}Empleado · Solo lectura{% endif %}
       </span>
-      {% if example and not can_copy and (current_user.role == 'supervisor' or published_at) %}
-        <a class="wp-btn" href="{{ path }}?{{ period }}{{ '&edit=true' if supervisor else '' }}">Volver al plan</a>
-      {% elif supervisor %}
+      {% if can_edit and example and not can_copy %}
+        <a class="wp-btn" href="{{ path }}?{{ period }}&edit=true">Volver al plan</a>
+      {% elif can_edit %}
         <a class="wp-btn" data-switch href="{{ path }}?{{ period }}{{ '' if edit else '&edit=true' }}&day={{ day }}">
           {{ 'Preparar en blanco' if example else 'Ver como empleado' if edit else ('Editar plan' if version else 'Preparar plan') }}
         </a>
@@ -127,6 +129,9 @@
       <div class="wp-flex">
         {% if plan.value %}<span class="wp-muted">Valor del mes <strong>{{ plan.value }}</strong></span>{% endif %}
         {% if version or has_draft or example %}
+          {% if can_edit %}
+            <a class="wp-btn wp-main" href="{{ path }}/cumplimiento?{{ period }}{{ '&example=true' if example else '&draft=true' if has_draft else '' }}"><i class="bi bi-bar-chart-line"></i> {{ 'Simular cumplimiento' if has_draft or example else 'Ver cumplimiento' }}</a>
+          {% endif %}
           <a class="wp-btn" href="{{ path }}/pdf?{{ period }}{{ '&example=true' if example else '&draft=true' if has_draft else '' }}" target="_blank" rel="noopener"><i class="bi bi-printer"></i> {{ 'Imprimir borrador' if has_draft else 'Imprimir / PDF' }}</a>
         {% endif %}
       </div>
@@ -143,7 +148,7 @@
       <div class="wp-panel wp-blank">
         <i class="bi bi-calendar3"></i>
         <h2>El plan de {{ month_name|lower }} todavía no se ha publicado</h2>
-        <p class="wp-muted">{{ 'Selecciona Preparar plan para crear o continuar el borrador.' if supervisor else 'Recibirás una notificación cuando esté disponible.' }}</p>
+        <p class="wp-muted">{{ 'Selecciona Preparar plan para crear o continuar el borrador.' if can_edit else 'Recibirás una notificación cuando esté disponible.' }}</p>
       </div>
     {% else %}
       <nav class="wp-flex wp-tabs" aria-label="Vistas del plan">

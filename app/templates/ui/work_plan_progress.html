@@ -1,0 +1,125 @@
+{% extends "ui/_base.html" %}
+{% block title %}Cumplimiento del plan de trabajo | Faro de Esperanza{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="/static/css/work-plan.css?v=1">
+<link rel="stylesheet" href="/static/css/work-plan-progress.css?v=1">
+{% set complete_label = 'Cumplieron' if report.closed else 'Al día' %}
+{% set simulation = draft or example %}
+<section class="wp wp-progress">
+  <header class="wp-header wp-line">
+    <div class="wp-flex">
+      <span class="wp-logo"><i class="bi bi-bar-chart-line" aria-hidden="true"></i></span>
+      <div>
+        <div class="wp-cap">Faro de Esperanza · {{ month_name }} {{ year }}</div>
+        <h1>Cumplimiento del plan de trabajo</h1>
+        <p>{{ source }}{% if report.cutoff %} · {{ 'Cierre' if report.closed else 'Avance' }} al {{ report.cutoff.strftime('%d/%m/%Y') }}{% endif %}</p>
+      </div>
+    </div>
+    <a class="wp-btn" href="/ui/plan-trabajo?year={{ year }}&amp;month={{ month }}{{ '&example=true' if example else '&edit=true' if draft else '' }}"><i class="bi bi-arrow-left"></i> Volver al plan</a>
+  </header>
+  <div class="wp-body">
+    {% if simulation %}
+      <p class="wp-notice"><strong>Simulación.</strong> Se compara {{ 'el borrador guardado' if draft else 'el documento original' }} con las asistencias reales. Esta vista no publica ni modifica el plan.</p>
+    {% endif %}
+    {% if report.unknown %}
+      <div class="wp-notice wp-review">
+        <strong>Hay códigos por revisar</strong>
+        <p>Estas entradas no tienen equivalencia en el catálogo y se excluyen del total. El resultado es parcial.</p>
+        <ul>{% for e in report.unknown %}<li>Día {{ e.day }} · {{ e.code }} · {{ e.name }}</li>{% endfor %}</ul>
+      </div>
+    {% endif %}
+    {% if not report.total %}
+      <div class="wp-panel wp-blank">
+        <i class="bi bi-calendar3"></i>
+        <h2>{{ 'Este mes aún no ha comenzado' if not report.cutoff else 'Sin actividades evaluables para este período' }}</h2>
+        <p>El avance se calcula con las actividades programadas con código hasta la fecha de consulta.</p>
+      </div>
+    {% else %}
+      <div class="wp-metrics">
+        {% for label, number, text, icon in [
+          (complete_label, report.complete, 'de ' ~ report.rows|length ~ ' residenciales', 'check-circle'),
+          ('Con pendientes', report.with_pending, 'Residenciales por revisar', 'clock'),
+          ('Realizadas', report.done, 'de ' ~ report.total ~ ' actividades previstas', 'calendar-check'),
+          ('En otra fecha', report.other_date, 'Incluidas en realizadas', 'calendar-event')
+        ] %}
+        <div class="wp-panel">
+          <i class="bi bi-{{ icon }}" aria-hidden="true"></i><span class="wp-cap">{{ label }}</span>
+          <strong>{{ number }}</strong><span class="wp-muted">{{ text }}</span>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="wp-panel wp-sites">
+        <div class="wp-line wp-summary-head">
+          <div>
+            <h2>Avance por residencial</h2>
+            <p class="wp-muted">Selecciona un residencial para revisar sus actividades y asistencias.</p>
+          </div>
+          {% if report.with_pending %}
+          <label class="wp-filter"><input type="checkbox" id="wp-pending-only"> Solo residenciales con pendientes</label>
+          {% endif %}
+        </div>
+        <div class="wp-progress-grid wp-column-labels" aria-hidden="true">
+          <span>Residencial</span><span>Cumplimiento</span><span>Realizadas</span><span>Estado</span>
+        </div>
+        {% for row in report.rows %}
+        <details class="wp-site" data-pending="{{ row.pending }}">
+          <summary class="wp-progress-grid">
+            <span class="wp-site-name"><i class="bi bi-chevron-right"></i><span>{{ row.name }}<small>{{ row.municipality }}</small></span></span>
+            <span class="wp-meter">
+              <span class="wp-track" aria-hidden="true">
+                {% if row.total %}
+                <span style="width:{{ (100 * (row.done - row.other_date) / row.total)|round(3) }}%"></span>
+                <span style="width:{{ (100 * row.other_date / row.total)|round(3) }}%"></span>
+                {% endif %}
+              </span>
+              <b>{{ ('%g'|format(row.percent)) ~ '%' if row.total else '—' }}</b>
+            </span>
+            <span class="wp-ratio">{{ row.done }} / {{ row.total }}<small> realizadas</small></span>
+            {% if row.complete %}<span class="wp-state">{{ 'Cumplió' if report.closed else 'Al día' }}</span>
+            {% elif row.pending %}<span class="wp-state wp-pending">{{ row.pending }} pendiente{{ 's' if row.pending != 1 }}</span>
+            {% else %}<span class="wp-muted">{{ 'Revisar' if report.unknown else 'No aplica' }}</span>{% endif %}
+          </summary>
+          {% if row.total %}
+          <div class="wp-evidence">
+            <div class="wp-line">
+              <b>{{ row.done - row.other_date }} en fecha · {{ row.other_date }} en otra fecha · {{ row.pending }} pendientes</b>
+              {% if row.pending and row.done %}<label class="wp-filter"><input type="checkbox"> Solo actividades pendientes</label>{% endif %}
+            </div>
+            <table aria-label="Actividades de {{ row.name }}">
+              <thead><tr><th>Programada</th><th>Resultado</th><th>Registro de la sesión</th><th>Asistencia</th></tr></thead>
+              <tbody>
+                {% for item in row.details %}
+                {% set session = item.session %}
+                <tr class="{{ 'wp-done' if session }}">
+                  <td><strong>{{ '%02d/%02d'|format(item.event.day, month) }} · {{ item.event.code }}</strong><br>{{ item.event.name }}</td>
+                  {% if session %}
+                    <td><strong class="{{ 'wp-moved' if item.moved else 'wp-on-time' }}">{{ 'Otra fecha' if item.moved else 'En fecha' }}</strong><br>{{ session.session_date.strftime('%d/%m') }} · {{ item.actual_code }}</td>
+                    <td>Facilitador/a · {{ session.employee or 'Sin identificar' }}<br><span class="wp-muted">Registró · {{ session.registered_by or 'Sin identificar' }}</span></td>
+                    <td><a href="/ui/listado/{{ session.session_id }}" target="_blank" rel="noopener">Ver asistencia <i class="bi bi-box-arrow-up-right"></i></a><br>{{ session.control_number or '' }}</td>
+                  {% else %}
+                    <td><span class="wp-state wp-pending">Pendiente</span></td><td colspan="2">Sin sesión confirmada que corresponda.</td>
+                  {% endif %}
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}<p class="wp-muted">No hay actividades evaluables para este residencial.</p>{% endif %}
+        </details>
+        {% endfor %}
+        <div class="wp-flex wp-legend"><span>En fecha</span><span>Otra fecha del mes</span><span>Pendiente</span></div>
+      </div>
+    {% endif %}
+    <details class="wp-rules">
+      <summary>¿Cómo se calcula el cumplimiento?</summary>
+      <ul>
+        <li>Cada residencial activo se compara con las actividades con código previstas hasta el corte. Los temas, avisos y cierres quedan fuera.</li>
+        {% if report.targeted %}<li>Las visitas 2B 2 que mencionan a Mayagüez, Ponce, Juana Díaz, Salinas o Guayama solo se cuentan en los municipios indicados en su título.</li>{% endif %}
+        <li>Se considera la fecha de la sesión y su residencial, en todas las propuestas. Debe haber al menos un participante con asistencia confirmada.</li>
+        <li>Basta uno de los códigos de la entrada. Una sesión cubre una sola actividad. Se da prioridad a la fecha prevista y también se aceptan otras fechas del mismo mes.</li>
+        <li>El porcentaje compara las realizadas con las programadas. La coincidencia de códigos no verifica el contenido del taller ni mide el desempeño individual del empleado.</li>
+      </ul>
+    </details>
+  </div>
+</section>
+{% endblock %}

@@ -59,14 +59,16 @@ class WorkPlanNotificationTests(unittest.TestCase):
         self.assertIn("enmendado", current["title"])
         self.assertEqual(current["actions"], december["actions"])
 
-    def test_only_supervisors_can_trigger_a_published_notice(self):
-        for role in ("user", "admin", "viewer"):
+    def test_only_plan_editors_can_trigger_a_published_notice(self):
+        for role in ("user", "viewer"):
             with self.subTest(role=role), self.assertRaises(HTTPException) as caught:
                 announce_work_plan(self.db, SimpleNamespace(role=role, user_id=1), 2026, 12, 1)
             self.assertEqual(caught.exception.status_code, 403)
         with self.assertRaises(ValueError):
             announce_work_plan(self.db, self.supervisor, 2026, 12, 0)
         self.assertFalse(announcement_notifications(self.db, self.employee))
+        announce_work_plan(self.db, SimpleNamespace(role="admin", user_id=1), 2026, 12, 1)
+        self.assertEqual(len(announcement_notifications(self.db, self.employee)), 1)
 
     def test_links_stay_limited_to_supported_actions(self):
         for url in ("/ui/monthly-attendance?year=2026", "https://example.com/ui/plan-trabajo?year=2026&month=1",

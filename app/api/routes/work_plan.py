@@ -13,15 +13,15 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_db
 from app.core.residential_scope import require_faro_access
-from app.core.roles import ADMIN_ROLE, SUPERVISOR_ROLE
 from app.helpers.query_filters import OptionalQueryInt
 from app.models.user import User
 from app.services.notifications import announce_work_plan
 from app.services.participant_courses import MONTHS
 from app.services.work_plan import (
-    KINDS, PRESETS, SERVICES, WEEKDAYS, Change, change_plan, empty_plan, service_codes, weekly_dates,
+    KINDS, PLAN_EDITOR_ROLES, PRESETS, SERVICES, WEEKDAYS, Change, change_plan, empty_plan, service_codes, weekly_dates,
 )
 from app.services.work_plan_pdf import build_work_plan_pdf
+from app.services.work_plan_progress import monthly_progress
 from app.services.work_plan_store import PlanConflict, read_plan, write_plan
 
 router = APIRouter(prefix="/ui/plan-trabajo")
@@ -30,15 +30,15 @@ HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
 PR = timezone(timedelta(hours=-4))
 EXAMPLE_MONTH = (2026, 12)
 MESSAGES = {
-    "save": "Borrador guardado. Solo los supervisores pueden ver los cambios.",
+    "save": "Borrador guardado. Solo los supervisores y administradores pueden ver los cambios.",
     "discard": "Borrador descartado.",
     "publish": "Plan publicado. Todos los residenciales de Faro pueden consultarlo.",
 }
 
 
 def _example(user, year, month):
-    # This is the supplied document, never a supervisor's unpublished edits.
-    if user.role not in (ADMIN_ROLE, SUPERVISOR_ROLE):
+    # This is the supplied document, never the unpublished edits.
+    if user.role not in PLAN_EDITOR_ROLES:
         raise HTTPException(403, "La vista previa es para supervisión y administración.")
     if (year, month) != EXAMPLE_MONTH:
         raise HTTPException(422, "La copia corresponde a diciembre de 2026.")
@@ -46,13 +46,13 @@ def _example(user, year, month):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def _supervisor(user):
-    if user.role != SUPERVISOR_ROLE:
-        raise HTTPException(403, "Solo los supervisores pueden editar el plan de trabajo.")
+def _require_editor(user):
+    if user.role not in PLAN_EDITOR_ROLES:
+        raise HTTPException(403, "Solo los supervisores y administradores pueden editar el plan de trabajo.")
 
 
 def _editor(request: Request, user: User = Depends(require_faro_access)):
-    _supervisor(user)
+    _require_editor(user)
     token = request.session.get("work_plan_csrf")
     supplied = request.headers.get("X-CSRF-Token", "")
     if not token or not hmac.compare_digest(token.encode(), supplied.encode()):
@@ -69,8 +69,9 @@ def _period(year, month):
 def calendar_page(request: Request, year: OptionalQueryInt = None, month: OptionalQueryInt = None,
                   day: OptionalQueryInt = None, edit: bool = False, tab: str = "calendar", example: bool = False,
                   db: Session = Depends(get_db), user: User = Depends(require_faro_access)):
+    can_edit = user.role in PLAN_EDITOR_ROLES
     if edit:
-        _supervisor(user)
+        _require_editor(user)
     today = datetime.now(PR).date()
     year = today.year if year is None else year
     month = today.month if month is None else month
@@ -78,7 +79,7 @@ def calendar_page(request: Request, year: OptionalQueryInt = None, month: Option
     state = read_plan(db, year, month)
     if example and edit:
         raise HTTPException(422, "Para editar la copia, úsala primero como borrador.")
-    if not edit and state.revision == 0 and (year, month) == EXAMPLE_MONTH and user.role in (ADMIN_ROLE, SUPERVISOR_ROLE):
+    if not edit and state.revision == 0 and (year, month) == EXAMPLE_MONTH and can_edit:
         example = True
     editing_draft = edit and state.draft is not None
     plan = (state.draft if editing_draft else state.published) or empty_plan()
@@ -93,17 +94,17 @@ def calendar_page(request: Request, year: OptionalQueryInt = None, month: Option
         day = current or next((n for n in entries if entries[n]), 1)
     status = "Enmendado" if state.version > 1 else "Publicado" if state.version else "Sin publicar"
     context = {
-        "current_user": user, "supervisor": user.role == SUPERVISOR_ROLE, "edit": edit,
+        "current_user": user, "can_edit": can_edit, "edit": edit,
         "year": year, "month": month, "months": MONTHS, "month_name": dict(MONTHS)[month],
         "day": day, "today": current, "days": days, "weekdays": WEEKDAYS,
         "weeks": Calendar(firstweekday=SUNDAY).monthdayscalendar(year, month),
         "plan": plan, "entries": entries, "services": SERVICES, "kinds": KINDS, "service_codes": service_codes,
         "status": "Vista previa" if example else "Borrador" if editing_draft else status,
         "example": example, "version": 0 if example else state.version,
-        "can_copy": example and user.role == SUPERVISOR_ROLE and not state.published and not state.draft,
+        "can_copy": example and can_edit and not state.published and not state.draft,
         "published_at": state.published_at.astimezone(PR) if state.published_at else None,
         "tab": tab if tab == "topics" or (edit and tab == "settings") else "calendar",
-        "notice": MESSAGES.get(request.query_params.get("result")) if user.role == SUPERVISOR_ROLE else None,
+        "notice": MESSAGES.get(request.query_params.get("result")) if can_edit else None,
     }
     if edit or context["can_copy"]:
         context.update(csrf=request.session.setdefault("work_plan_csrf", secrets.token_urlsafe(32)),
@@ -116,11 +117,37 @@ def calendar_page(request: Request, year: OptionalQueryInt = None, month: Option
     return templates.TemplateResponse(request=request, name="ui/work_plan.html", context=context, headers=HEADERS)
 
 
+@router.get("/cumplimiento", response_class=HTMLResponse)
+def progress_page(request: Request, year: int, month: int, draft: bool = False, example: bool = False,
+                  db: Session = Depends(get_db), user: User = Depends(require_faro_access)):
+    if user.role not in PLAN_EDITOR_ROLES:
+        raise HTTPException(403, "El seguimiento es para supervisión y administración.")
+    _period(year, month)
+    if example and draft:
+        raise HTTPException(422, "Selecciona una sola versión para comparar.")
+    if example:
+        plan = _example(user, year, month)
+        source = "Ejemplo de diciembre"
+    else:
+        state = read_plan(db, year, month)
+        plan = state.draft if draft else state.published
+        source = "Borrador guardado" if draft else f"Plan publicado · Versión {state.version}"
+    if plan is None:
+        raise HTTPException(404, "No hay un plan disponible para esa selección.")
+    context = {
+        "current_user": user, "year": year, "month": month, "month_name": dict(MONTHS)[month],
+        "source": source, "draft": draft, "example": example,
+        "report": monthly_progress(db, user, year, month, plan, today=datetime.now(PR).date()),
+    }
+    return templates.TemplateResponse(request=request, name="ui/work_plan_progress.html",
+                                      context=context, headers=HEADERS)
+
+
 @router.get("/pdf")
 def plan_pdf(year: int, month: int, draft: bool = False, example: bool = False, db: Session = Depends(get_db),
              user: User = Depends(require_faro_access)):
     if draft:
-        _supervisor(user)
+        _require_editor(user)
     _period(year, month)
     if example:
         plan = _example(user, year, month)
@@ -170,7 +197,7 @@ def update(action: str, change: Change, user: User = Depends(_editor), db: Sessi
         db.commit()
     except PlanConflict as exc:
         db.rollback()
-        raise HTTPException(409, "Otro supervisor cambió el plan. Actualiza la página para ver la última versión.") from exc
+        raise HTTPException(409, "El plan cambió. Actualiza la página para ver la última versión.") from exc
     except Exception:
         db.rollback()
         raise

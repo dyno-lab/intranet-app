@@ -1,0 +1,60 @@
+.wp-progress { --blue: #2865a5; --track: #dce6ee; }
+.wp-progress .wp-review { display: block; color: #744b05; background: #fff7de; border-color: #ebd18d; }
+.wp-progress ul { margin: 8px 0 0; padding-left: 20px; }
+.wp-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.wp-metrics .wp-panel { padding: 16px; }
+.wp-metrics i { float: right; font-size: 21px; color: var(--teal); }
+.wp-metrics .wp-panel:nth-child(2) i { color: #ac7006; }
+.wp-metrics .wp-panel:nth-child(4) i { color: var(--blue); }
+.wp-metrics strong { display: block; font-size: 31px; margin: 5px 0; line-height: 1.1; }
+.wp-sites { overflow: hidden; }
+.wp-summary-head { padding: 18px 20px; }
+.wp-summary-head h2 { margin-bottom: 4px; }
+.wp-progress-grid { display: grid; grid-template-columns: 1.25fr 1.3fr .58fr .7fr; gap: 16px; align-items: center; padding: 14px 20px; }
+.wp-column-labels { background: var(--soft); color: var(--sub); font-weight: 650; font-size: 13px; padding-block: 10px; }
+.wp-filter { display: flex; align-items: center; gap: 7px; font-size: 13px; cursor: pointer; }
+.wp-filter input { accent-color: var(--teal); width: 16px; height: 16px; }
+.wp-sites:has(#wp-pending-only:checked) .wp-site[data-pending="0"],
+.wp-evidence:has(input:checked) tr.wp-done { display: none; }
+.wp-site { border-top: 1px solid var(--line); }
+.wp-site summary { list-style: none; font-weight: 650; }
+.wp-site summary::-webkit-details-marker { display: none; }
+.wp-site summary:hover, .wp-site[open] summary { background: #edf8f7; }
+.wp-site-name, .wp-meter { display: flex; gap: 12px; align-items: center; }
+.wp-site-name i { color: var(--teal); font-size: 12px; }
+.wp-site[open] .wp-site-name i { transform: rotate(90deg); }
+.wp-site-name small { display: block; color: var(--sub); font-weight: 400; font-size: 12px; }
+.wp-site .wp-state { justify-self: start; }
+.wp-site > p { padding: 12px 20px; }
+.wp-ratio { font-variant-numeric: tabular-nums; }
+.wp-ratio small { display: none; }
+.wp-track { flex: 1; display: flex; height: 10px; border-radius: 8px; overflow: hidden; background: var(--track); }
+.wp-track span:first-child, .wp-legend span:first-child::before { background: var(--teal); }
+.wp-track span + span, .wp-legend span:nth-child(2)::before { background: var(--blue); }
+.wp-meter b { min-width: 50px; text-align: right; font-variant-numeric: tabular-nums; }
+.wp-legend { border-top: 1px solid var(--line); padding: 14px 20px; gap: 16px; font-size: 13px; }
+.wp-legend span::before { content: ""; display: inline-block; margin-right: 6px; border-radius: 3px; background: var(--track); width: 10px; height: 10px; }
+.wp-evidence { padding: 14px 20px; background: var(--soft); font-size: 13px; }
+.wp-evidence table { margin-top: 10px; width: 100%; table-layout: fixed; background: white; }
+.wp-evidence :is(th, td) { text-align: left; padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+.wp-evidence th:nth-child(1), .wp-evidence th:nth-child(3) { width: 31%; }
+.wp-evidence .wp-on-time { color: var(--teal); }
+.wp-evidence .wp-moved, .wp-evidence a { color: var(--blue); }
+.wp-rules { color: var(--sub); font-size: 13px; margin: 14px 0 2px; }
+.wp-rules summary { font-weight: 650; color: var(--ink); }
+.wp-rules li + li { margin-top: 5px; }
+@container work-plan (max-width: 820px) {
+  .wp-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .wp-metrics .wp-panel { padding: 12px; }
+  .wp-metrics i, .wp-column-labels { display: none; }
+  .wp-summary-head, .wp-evidence { padding: 14px; }
+  .wp-site summary { grid-template-columns: 1fr auto; padding: 14px; gap: 10px; }
+  .wp-meter { grid-row: 3; grid-column: 1 / -1; }
+  .wp-site .wp-state, .wp-site summary > .wp-muted { grid-row: 1; grid-column: 2; }
+  .wp-ratio { grid-column: 1 / -1; font-size: 13px; }
+  .wp-ratio small { display: inline; font-size: inherit; }
+  .wp-evidence :is(table, tbody, tr, td) { display: block; }
+  .wp-evidence thead { position: absolute; clip-path: inset(50%); height: 1px; width: 1px; overflow: hidden; }
+  .wp-evidence tr { padding: 10px 12px; border-bottom: 1px solid var(--line); }
+  .wp-evidence td { padding: 3px 0; border: none; }
+}

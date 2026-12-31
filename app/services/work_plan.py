@@ -6,6 +6,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.core.roles import ADMIN_ROLE, SUPERVISOR_ROLE
+
+PLAN_EDITOR_ROLES = frozenset({ADMIN_ROLE, SUPERVISOR_ROLE})
 SERVICES = ("1A", "2B", "3C", "4D")
 WEEKDAYS = ("Domingo", "Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado")
 KINDS = {

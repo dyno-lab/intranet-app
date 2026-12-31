@@ -10,7 +10,6 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.period_guard import format_reporting_period
 from app.core.residential_scope import has_global_residential_access
-from app.core.roles import SUPERVISOR_ROLE
 from app.models.activity_code import ActivityCode
 from app.models.activity_session import ActivitySession
 from app.models.attendance import Attendance
@@ -22,6 +21,7 @@ from app.models.residential import Residential
 from app.services.participant_courses import ACTIVITY_CODE, COURSE_EDITOR_ROLES, MONTHS
 from app.services.referral_requirements import pending_referral_groups
 from app.services.monthly_attendance_notifications import monthly_notification
+from app.services.work_plan import PLAN_EDITOR_ROLES
 
 ANNOUNCEMENT_ROLES = {"admin": "Administrador", "supervisor": "Supervisor", "user": "Usuario", "viewer": "Consulta"}
 
@@ -133,8 +133,8 @@ def visible_announcements(user, *, today=None):
 
 def announce_work_plan(db, user, year: int, month: int, version: int):
     """Publish one program-wide notice in the same transaction as the plan."""
-    if user.role != SUPERVISOR_ROLE:
-        raise HTTPException(403, "Solo los supervisores pueden publicar el plan de trabajo.")
+    if user.role not in PLAN_EDITOR_ROLES:
+        raise HTTPException(403, "Solo los supervisores y administradores pueden publicar el plan de trabajo.")
     if version < 1:
         raise ValueError("El borrador no genera un anuncio.")
     period = format_reporting_period(month, year)

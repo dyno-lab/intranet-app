@@ -54,8 +54,8 @@ class WorkPlanRouteTests(unittest.TestCase):
         self.assertIn("no-store", response.headers["cache-control"])
         return PdfReader(BytesIO(response.content)).pages[0].extract_text()
 
-    def test_only_supervisors_even_with_a_valid_token(self):
-        for role in ("user", "viewer", "admin"):
+    def test_read_only_users_cannot_edit_even_with_a_valid_token(self):
+        for role in ("user", "viewer"):
             self.actor.role = role
             page = self.client.get(self.path + self.month)
             self.assertEqual(page.status_code, 200)
@@ -67,6 +67,35 @@ class WorkPlanRouteTests(unittest.TestCase):
             for action in ("event", "remove-event", "topic", "remove-topic", "settings", "publish", "discard"):
                 self.assertEqual(self.change(action, 0).status_code, 403)
         self.assertIsNone(self.db.scalar(select(WorkPlan)))
+
+    def test_admin_can_copy_edit_discard_and_publish_the_shared_plan(self):
+        self.actor.role = "admin"
+        self.actor.user_id = 3
+        self.client.cookies.clear()
+        page = self.client.get(self.path + self.month)
+        self.assertIn("Administrador · Consulta", page.text)
+        self.assertEqual(self.change("copy", 0).status_code, 403)
+        self.token = re.search('data-csrf="([^"]+)"', page.text)[1]
+        self.assertEqual(self.change("copy", 0).status_code, 200)
+        editor = self.client.get(self.path + self.month + "&edit=true&result=save")
+        self.assertEqual(editor.status_code, 200)
+        self.assertIn("Administrador · Edición", editor.text)
+        self.assertIn("Borrador guardado", editor.text)
+        self.assertIn("Guardar borrador", editor.text)
+        self.assertIn("Descartar borrador", editor.text)
+        self.assertIn("Publicar plan", editor.text)
+        self.assertIn("Borrador", self.pdf(draft=True))
+        self.assertEqual(self.change("discard", 1).status_code, 200)
+        self.assertEqual(self.change("event", 2, day=4, code="1A 5/12", name="Lectura").status_code, 200)
+        self.assertEqual(self.change("publish", 3).status_code, 200)
+        self.assertIn("Editar plan", self.client.get(self.path + self.month).text)
+        self.assertEqual(self.change("event", 4, index=0, day=5, code="1A 5/12", name="Arte").status_code, 200)
+        self.assertIn("Publicar enmienda", self.client.get(self.path + self.month + "&edit=true").text)
+        self.assertEqual(self.change("publish", 5).status_code, 200)
+        self.actor.role = "supervisor"
+        self.assertIn("Arte", self.pdf())
+        self.assertEqual(self.db.scalar(select(WorkPlan)).published_by_user_id, 3)
+        self.assertEqual(self.db.scalar(select(FaroAnnouncement).where(FaroAnnouncement.is_active)).created_by_user_id, 3)
 
     def test_published_month_is_shared_and_only_saved_edits_are_exposed_to_employees(self):
         self.assertEqual(self.change("event", 0, name="Taller de lectura", code="1A 5/12", day=3).status_code, 200)
@@ -115,8 +144,8 @@ class WorkPlanRouteTests(unittest.TestCase):
             page = self.client.get(self.path + self.month)
             self.assertIn("Vista previa", page.text)
             self.assertIn("La ciencia de la Navidad", page.text)
-            self.assertEqual("Usar como borrador" in page.text, role == "supervisor")
-            self.assertEqual("data-csrf=" in page.text, role == "supervisor")
+            self.assertIn("Usar como borrador", page.text)
+            self.assertIn("data-csrf=", page.text)
             response = self.client.get(self.path + "/pdf" + self.month + "&example=true")
             self.assertEqual(response.status_code, 200)
             pages = PdfReader(BytesIO(response.content)).pages
@@ -129,8 +158,6 @@ class WorkPlanRouteTests(unittest.TestCase):
             for suffix in ("", "/pdf"):
                 self.assertEqual(self.client.get(self.path + suffix + self.month + "&example=true").status_code, 403)
             self.assertEqual(self.change("copy", 0).status_code, 403)
-        self.actor.role = "admin"
-        self.assertEqual(self.change("copy", 0).status_code, 403)
         self.assertIsNone(self.db.scalar(select(WorkPlan)))
         self.assertIsNone(self.db.scalar(select(FaroAnnouncement)))
 
